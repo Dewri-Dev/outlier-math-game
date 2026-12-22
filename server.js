@@ -32,6 +32,31 @@ const MIME_TYPES = {
 };
 
 const rooms = new Map();
+const presenceClients = new Map(); // connId -> res
+const seenVisitors = new Set(); // vid strings since process start
+let peakOnline = 0;
+
+function getPresenceStats() {
+  const online = presenceClients.size;
+  if (online > peakOnline) peakOnline = online;
+  return {
+    online,
+    visits: seenVisitors.size,
+    peak: peakOnline,
+    activeRooms: rooms.size,
+  };
+}
+
+function broadcastPresence() {
+  const payload = `data: ${JSON.stringify(getPresenceStats())}\n\n`;
+  for (const [id, res] of presenceClients.entries()) {
+    try {
+      res.write(payload);
+    } catch (_) {
+      presenceClients.delete(id);
+    }
+  }
+}
 
 /* ── Helpers ── */
 function getLanAddresses() {
@@ -380,6 +405,13 @@ setInterval(() => {
       }
     }
   }
+  for (const [connId, res] of presenceClients.entries()) {
+    try {
+      res.write(": ping\n\n");
+    } catch (_) {
+      presenceClients.delete(connId);
+    }
+  }
 }, 18000).unref();
 
 /* ── API Router ── */
@@ -401,6 +433,38 @@ async function handleApi(req, res, url) {
       port: PORT,
       lanUrls: getLanAddresses(),
     });
+  }
+
+  // Live site stats snapshot
+  if (pathname === "/api/stats" && req.method === "GET") {
+    return sendJson(res, 200, getPresenceStats());
+  }
+
+  // Live "Online Now" SSE stream (works across Home, Solo, Blitz, & Online Rooms)
+  if (pathname === "/api/presence" && req.method === "GET") {
+    const vid = String(url.searchParams.get("vid") || "").slice(0, 48) || generatePlayerId();
+    const connId = generatePlayerId();
+    seenVisitors.add(vid);
+    // Cap memory just in case
+    if (seenVisitors.size > 50000) seenVisitors.clear();
+
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+
+    presenceClients.set(connId, res);
+    broadcastPresence();
+
+    req.on("close", () => {
+      if (presenceClients.get(connId) === res) {
+        presenceClients.delete(connId);
+        broadcastPresence();
+      }
+    });
+    return;
   }
 
   // Create room

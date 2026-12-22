@@ -1598,9 +1598,38 @@
     });
   });
 
+  /* ── Live "Online Now" Presence Counter ── */
+  function connectPresence() {
+    if (!["http:", "https:"].includes(window.location.protocol) || typeof EventSource === "undefined") return;
+    let vid = "";
+    try {
+      vid = sessionStorage.getItem("outlier_vid") || "";
+      if (!vid) {
+        vid = Math.random().toString(36).slice(2) + Date.now().toString(36);
+        sessionStorage.setItem("outlier_vid", vid);
+      }
+    } catch (_) {
+      vid = String(Math.random()).slice(2);
+    }
+    const pill = $("online-pill");
+    const countEl = $("online-count");
+    try {
+      const es = new EventSource(`/api/presence?vid=${encodeURIComponent(vid)}`);
+      es.onmessage = (evt) => {
+        try {
+          const data = JSON.parse(evt.data);
+          countEl.textContent = data.online;
+          pill.title = `${data.online} online now • ${data.visits} visit${data.visits === 1 ? "" : "s"} • Peak: ${data.peak}`;
+          pill.classList.remove("hidden");
+        } catch (_) {}
+      };
+    } catch (_) {}
+  }
+
   /* ── Init ── */
   updateSoundUI();
   renderStats();
+  connectPresence();
 
   const params = new URLSearchParams(window.location.search);
   const urlRoom = params.get("room");
