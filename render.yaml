@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: outlier-math-game
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: npm start
+    healthCheckPath: /api/server-info
+    autoDeploy: true

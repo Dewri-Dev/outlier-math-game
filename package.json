@@ -1,0 +1,12 @@
+{
+  "name": "outlier-math-game",
+  "version": "0.2.0",
+  "description": "OUTLIER — Thinking-first math game with solo, blitz, pass-and-play, and real-time online multiplayer.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

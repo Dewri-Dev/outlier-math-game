@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OUTLIER — Think Differently About Simple Numbers</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="confetti-layer" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <button class="brand" id="btn-home" title="Back to home">
+        <span class="brand-mark" aria-hidden="true">∅</span>
+        <span class="brand-text">OUTLIER</span>
+        <span class="brand-tag">BETA</span>
+      </button>
+
+      <div class="topbar-actions">
+        <span class="seed-pill hidden" id="seed-pill" title="Click to copy challenge link">#0000</span>
+        <button class="icon-btn" id="btn-how" aria-label="How to play" title="How to play">?</button>
+        <button class="icon-btn" id="btn-sound" aria-label="Toggle sound" title="Toggle sound">
+          <span id="sound-icon">🔊</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="main-stage">
+      <!-- HOME VIEW -->
+      <section id="view-home" class="view active">
+        <div class="hero">
+          <div class="hero-badge">A THINKING-FIRST MATH GAME</div>
+          <h1 class="hero-title">
+            Don't just be <span class="underline-ink">right</span>.<br />
+            Be an <span class="accent-outlier">outlier</span>.
+          </h1>
+          <p class="hero-subtitle">
+            Simple math, open-ended thinking. Every prompt has dozens of right answers —
+            obvious ones barely move you, <strong>creative ones</strong> send you deep.
+          </p>
+        </div>
+
+        <div class="tier-ribbon" aria-label="Rarity tiers">
+          <span class="tier-chip" style="--tc: var(--t-textbook)">Textbook</span>
+          <span class="tier-arrow">→</span>
+          <span class="tier-chip" style="--tc: var(--t-clever)">Clever</span>
+          <span class="tier-arrow">→</span>
+          <span class="tier-chip" style="--tc: var(--t-uncommon)">Uncommon</span>
+          <span class="tier-arrow">→</span>
+          <span class="tier-chip" style="--tc: var(--t-rare)">Rare</span>
+          <span class="tier-arrow">→</span>
+          <span class="tier-chip" style="--tc: var(--t-lateral)">Lateral</span>
+          <span class="tier-arrow">→</span>
+          <span class="tier-chip tier-chip-hot" style="--tc: var(--t-outlier)">Outlier</span>
+        </div>
+
+        <div class="mode-grid mode-grid-4">
+          <button class="mode-card mode-primary" id="btn-start-solo">
+            <div class="mode-card-top">
+              <span class="mode-icon">↓</span>
+              <span class="mode-pill">7 ROUNDS</span>
+            </div>
+            <h2>Solo Dive</h2>
+            <p>7 thinking prompts. Sink deep toward the Outlier Core.</p>
+            <div class="mode-meta" id="solo-meta">25s per round • Unlimited seeds</div>
+          </button>
+
+          <button class="mode-card mode-online" id="btn-open-online">
+            <div class="mode-card-top">
+              <span class="mode-icon">📡</span>
+              <span class="mode-pill">MOBILE VS MOBILE</span>
+            </div>
+            <h2>Online Room</h2>
+            <p>Play live on separate phones with a 4-letter code. Matching answers <strong>collide</strong>!</p>
+            <div class="mode-meta">2–8 players • Simultaneous</div>
+          </button>
+
+          <button class="mode-card" id="btn-start-blitz">
+            <div class="mode-card-top">
+              <span class="mode-icon">⚡</span>
+              <span class="mode-pill">60 SEC</span>
+            </div>
+            <h2>Blitz</h2>
+            <p>One prompt, 60 seconds. Stack unique answers for a combo.</p>
+            <div class="mode-meta">Rapid-fire • Combo multiplier</div>
+          </button>
+
+          <button class="mode-card" id="btn-open-multi">
+            <div class="mode-card-top">
+              <span class="mode-icon">⚔</span>
+              <span class="mode-pill">SAME SCREEN</span>
+            </div>
+            <h2>Pass &amp; Play</h2>
+            <p>Take secret turns on one device with friends beside you.</p>
+            <div class="mode-meta">2–4 players • Offline ready</div>
+          </button>
+        </div>
+
+        <div class="home-options">
+          <label class="toggle-pill">
+            <input type="checkbox" id="toggle-zen" />
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+            <span>Zen Mode (no timer)</span>
+          </label>
+          <button class="ghost-link" id="btn-daily">Play Today's Dive</button>
+          <button class="ghost-link" id="btn-join-seed">Enter Seed</button>
+        </div>
+
+        <div class="stats-bar" id="stats-bar">
+          <div class="stat-item">
+            <span class="stat-val" id="stat-played">0</span>
+            <span class="stat-label">Dives</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-val" id="stat-best">0m</span>
+            <span class="stat-label">Deepest</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-val" id="stat-outliers">0</span>
+            <span class="stat-label">Outliers</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-val" id="stat-blitz">0</span>
+            <span class="stat-label">Best Blitz</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- MULTIPLAYER SETUP VIEW -->
+      <section id="view-multi-setup" class="view">
+        <div class="panel-card setup-card">
+          <button class="back-link" id="btn-setup-back">← Back</button>
+          <h2>Pass &amp; Play Setup</h2>
+          <p class="muted">Secret turns on one screen. Same answer = <strong>Collision!</strong> (both halved).</p>
+
+          <div class="setup-section">
+            <span class="setup-label">Players</span>
+            <div class="segmented" id="player-count-group">
+              <button class="seg-btn active" data-count="2">2</button>
+              <button class="seg-btn" data-count="3">3</button>
+              <button class="seg-btn" data-count="4">4</button>
+            </div>
+          </div>
+
+          <div class="setup-section">
+            <span class="setup-label">Names</span>
+            <div class="player-names" id="player-names"></div>
+          </div>
+
+          <div class="setup-section">
+            <span class="setup-label">Questions (1–30)</span>
+            <div class="custom-control-row">
+              <div class="segmented" id="round-count-group">
+                <button class="seg-btn" data-rounds="3">3</button>
+                <button class="seg-btn active" data-rounds="5">5</button>
+                <button class="seg-btn" data-rounds="7">7</button>
+                <button class="seg-btn" data-rounds="10">10</button>
+              </div>
+              <label class="num-pill" title="Custom number of questions">
+                <input type="number" id="multi-custom-rounds" min="1" max="30" value="5" />
+                <span>qs</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="setup-section">
+            <span class="setup-label">Time per Question (seconds, 0 = Zen)</span>
+            <div class="custom-control-row">
+              <div class="segmented" id="multi-time-group">
+                <button class="seg-btn" data-time="15">15s</button>
+                <button class="seg-btn active" data-time="25">25s</button>
+                <button class="seg-btn" data-time="45">45s</button>
+                <button class="seg-btn" data-time="0">Zen</button>
+              </div>
+              <label class="num-pill" title="Custom time per question in seconds">
+                <input type="number" id="multi-custom-time" min="0" max="300" value="25" />
+                <span>s</span>
+              </label>
+            </div>
+          </div>
+
+          <details class="topics-drawer">
+            <summary>Custom Math Topics <span class="muted" id="multi-topics-count">(All)</span></summary>
+            <div class="topics-grid" id="multi-topics-grid"></div>
+          </details>
+
+          <button class="btn-primary btn-lg btn-block" id="btn-launch-multi">Start Match →</button>
+        </div>
+      </section>
+
+      <!-- ONLINE MENU VIEW (Create / Join from separate phones) -->
+      <section id="view-online-menu" class="view">
+        <div class="panel-card setup-card">
+          <button class="back-link" id="btn-online-back">← Back</button>
+          <h2>Online Room</h2>
+          <p class="muted">Play live from separate phones! Same answer = <strong>Collision ÷2</strong>.</p>
+
+          <div class="setup-section">
+            <label class="setup-label" for="online-name-input">Your Name</label>
+            <input
+              type="text"
+              id="online-name-input"
+              class="answer-input"
+              placeholder="e.g. Alex"
+              maxlength="16"
+            />
+          </div>
+
+          <div class="online-split">
+            <button class="btn-primary btn-lg btn-block" id="btn-create-room">Create New Room</button>
+
+            <div class="or-divider"><span>OR JOIN WITH CODE</span></div>
+
+            <form id="join-room-form" class="join-row" autocomplete="off">
+              <input
+                type="text"
+                id="join-code-input"
+                class="answer-input code-input"
+                placeholder="ABCD"
+                maxlength="6"
+                autocapitalize="characters"
+              />
+              <button type="submit" class="btn-secondary btn-lg">Join</button>
+            </form>
+          </div>
+          <div class="feedback-line" id="online-menu-error" role="alert"></div>
+        </div>
+      </section>
+
+      <!-- ONLINE LOBBY VIEW -->
+      <section id="view-online-lobby" class="view">
+        <div class="panel-card setup-card lobby-card">
+          <div class="lobby-top">
+            <button class="back-link" id="btn-lobby-leave">← Leave Room</button>
+            <span class="category-badge">ROOM CODE</span>
+          </div>
+
+          <div class="room-code-hero">
+            <div class="room-code-big" id="lobby-room-code">ABCD</div>
+            <button class="btn-secondary btn-sm" id="btn-copy-room-link">Copy Invite Link</button>
+          </div>
+
+          <div class="lobby-lan-tip" id="lobby-lan-tip"></div>
+
+          <div class="setup-section">
+            <span class="setup-label">Players (<span id="lobby-player-count">1</span>)</span>
+            <div class="lobby-players" id="lobby-players"></div>
+          </div>
+
+          <div class="lobby-rules-summary hidden" id="lobby-rules-summary">
+            5 questions • 35s each • All topics
+          </div>
+
+          <div class="lobby-settings" id="lobby-settings">
+            <div class="setup-section">
+              <span class="setup-label">Questions (1–30)</span>
+              <div class="custom-control-row">
+                <div class="segmented" id="lobby-round-group">
+                  <button class="seg-btn" data-rounds="3">3</button>
+                  <button class="seg-btn active" data-rounds="5">5</button>
+                  <button class="seg-btn" data-rounds="7">7</button>
+                  <button class="seg-btn" data-rounds="10">10</button>
+                </div>
+                <label class="num-pill" title="Custom number of questions">
+                  <input type="number" id="lobby-custom-rounds" min="1" max="30" value="5" />
+                  <span>qs</span>
+                </label>
+              </div>
+            </div>
+            <div class="setup-section">
+              <span class="setup-label">Time per Question (0 = Zen)</span>
+              <div class="custom-control-row">
+                <div class="segmented" id="lobby-time-group">
+                  <button class="seg-btn" data-time="15">15s</button>
+                  <button class="seg-btn" data-time="25">25s</button>
+                  <button class="seg-btn active" data-time="35">35s</button>
+                  <button class="seg-btn" data-time="0">Zen</button>
+                </div>
+                <label class="num-pill" title="Custom seconds per question">
+                  <input type="number" id="lobby-custom-time" min="0" max="300" value="35" />
+                  <span>s</span>
+                </label>
+              </div>
+            </div>
+            <details class="topics-drawer">
+              <summary>Custom Math Topics <span class="muted" id="lobby-topics-count">(All)</span></summary>
+              <div class="topics-grid" id="lobby-topics-grid"></div>
+            </details>
+          </div>
+
+          <button class="btn-primary btn-lg btn-block" id="btn-lobby-start">Start Match →</button>
+          <p class="muted hidden" id="lobby-wait-text" style="text-align:center;margin:12px 0 0">
+            Waiting for the host to start…
+          </p>
+        </div>
+      </section>
+
+      <!-- GAME PLAY VIEW (Solo, Pass & Play, & Online) -->
+      <section id="view-play" class="view">
+        <div class="play-layout">
+          <!-- Left / Main Card -->
+          <div class="play-main">
+            <div class="round-header">
+              <div class="round-progress">
+                <span class="round-badge" id="round-badge">ROUND 1 / 7</span>
+                <span class="category-badge" id="category-badge">NUMBER SENSE</span>
+              </div>
+              <div class="header-right">
+                <div class="timer-wrap" id="timer-wrap">
+                  <span class="timer-icon">⏱</span>
+                  <span class="timer-value" id="timer-value">25</span>
+                </div>
+                <button type="button" class="quit-btn" id="btn-quit-play" title="Quit game">Quit</button>
+              </div>
+            </div>
+
+            <div class="timer-bar-track" id="timer-bar-track">
+              <div class="timer-bar-fill" id="timer-bar-fill"></div>
+            </div>
+
+            <!-- Active Player Banner (Multiplayer) -->
+            <div class="turn-banner hidden" id="turn-banner">
+              <span class="turn-dot" id="turn-dot"></span>
+              <span id="turn-text">Player 1's Turn</span>
+              <span class="turn-hint">Keep it secret!</span>
+            </div>
+
+            <!-- Prompt Card -->
+            <div class="prompt-card" id="prompt-card">
+              <p class="prompt-eyebrow" id="prompt-eyebrow">THINKING PROMPT</p>
+              <h2 class="prompt-text" id="prompt-text">Loading prompt…</h2>
+              <p class="prompt-constraint hidden" id="prompt-constraint"></p>
+
+              <!-- Hint toggle -->
+              <div class="prompt-hint-row">
+                <button class="hint-btn" id="btn-hint" type="button">Need a nudge?</button>
+                <span class="hint-text hidden" id="hint-text"></span>
+              </div>
+            </div>
+
+            <!-- Privacy Curtain (between multiplayer turns) -->
+            <div class="curtain-card hidden" id="curtain-card">
+              <div class="curtain-icon">🙈</div>
+              <h3 id="curtain-title">Pass the device to Player 2</h3>
+              <p class="muted" id="curtain-sub">Previous answer is locked &amp; hidden.</p>
+              <button class="btn-primary btn-lg" id="btn-curtain-ready">I'm Ready — Show Prompt</button>
+            </div>
+
+            <!-- Input Area -->
+            <form class="answer-form" id="answer-form" autocomplete="off">
+              <div class="input-row">
+                <input
+                  type="text"
+                  id="answer-input"
+                  class="answer-input"
+                  placeholder="Type your answer…"
+                  autocomplete="off"
+                  spellcheck="false"
+                  inputmode="text"
+                />
+                <button type="submit" class="btn-primary btn-submit" id="btn-submit">
+                  Lock In
+                </button>
+              </div>
+              <div class="feedback-line" id="feedback-line" role="alert"></div>
+              <div class="input-actions">
+                <span class="format-tip" id="format-tip">Press Enter to lock in</span>
+                <button type="button" class="skip-btn" id="btn-skip">Skip Round</button>
+              </div>
+            </form>
+
+            <!-- Online Waiting Card (after player locks in) -->
+            <div class="waiting-card hidden" id="waiting-card">
+              <div class="waiting-badge">✓ LOCKED IN</div>
+              <p class="waiting-answer">Your secret answer: <code id="waiting-my-answer">—</code></p>
+              <p class="muted" id="waiting-status">Waiting for other players…</p>
+              <div class="waiting-chips" id="waiting-chips"></div>
+            </div>
+
+            <!-- Solo Round Reveal Card -->
+            <div class="reveal-card hidden" id="reveal-card">
+              <div class="reveal-top">
+                <span class="reveal-tier-badge" id="reveal-tier-badge">OUTLIER</span>
+                <span class="reveal-points" id="reveal-points">+940 pts</span>
+              </div>
+              <div class="reveal-answer-line">
+                <span class="muted">You answered</span>
+                <code class="reveal-answer" id="reveal-answer">37/74</code>
+                <span class="reveal-depth" id="reveal-depth">↓ 940m</span>
+              </div>
+              <p class="reveal-insight" id="reveal-insight"></p>
+
+              <div class="reveal-spectrum">
+                <div class="spectrum-labels">
+                  <span>Textbook</span>
+                  <span>Rare</span>
+                  <span>Outlier</span>
+                </div>
+                <div class="spectrum-track">
+                  <div class="spectrum-marker" id="spectrum-marker"></div>
+                </div>
+              </div>
+
+              <div class="examples-box">
+                <span class="examples-label">How others might think:</span>
+                <div class="examples-list" id="examples-list"></div>
+              </div>
+
+              <div class="reveal-footer">
+                <button class="btn-primary btn-lg" id="btn-next-round">Next Round →</button>
+              </div>
+            </div>
+
+            <!-- Multiplayer Round Reveal Card -->
+            <div class="reveal-card hidden" id="multi-reveal-card">
+              <div class="reveal-top">
+                <span class="reveal-tier-badge" id="multi-reveal-badge">ROUND RESULTS</span>
+                <span class="muted" id="multi-reveal-round">Round 1</span>
+              </div>
+              <div class="multi-results-list" id="multi-results-list"></div>
+              <div class="examples-box">
+                <span class="examples-label">Creative examples:</span>
+                <div class="examples-list" id="multi-examples-list"></div>
+              </div>
+              <div class="reveal-footer">
+                <span class="muted hidden" id="multi-wait-host">Waiting for host to continue…</span>
+                <button class="btn-primary btn-lg" id="btn-multi-next">Next Round →</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Side Depth Gauge -->
+          <aside class="depth-sidebar" id="depth-sidebar">
+            <div class="depth-header">
+              <span class="depth-label">MIND DEPTH</span>
+              <span class="depth-number" id="depth-number">0m</span>
+            </div>
+            <div class="depth-gauge">
+              <div class="depth-zones">
+                <span style="top: 4%">Surface</span>
+                <span style="top: 26%">Pattern Reef</span>
+                <span style="top: 50%">Logic Trench</span>
+                <span style="top: 74%">Lateral Abyss</span>
+                <span style="top: 94%">Outlier Core</span>
+              </div>
+              <div class="depth-track">
+                <div class="depth-fill" id="depth-fill"></div>
+                <div class="depth-bob" id="depth-bob">∅</div>
+              </div>
+            </div>
+            <div class="round-dots" id="round-dots"></div>
+          </aside>
+
+          <!-- Side Standings (Multiplayer) -->
+          <aside class="standings-sidebar hidden" id="standings-sidebar">
+            <div class="depth-header">
+              <span class="depth-label">STANDINGS</span>
+              <span class="muted" id="standings-sub">Live</span>
+            </div>
+            <div class="standings-list" id="standings-list"></div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- BLITZ VIEW -->
+      <section id="view-blitz" class="view">
+        <div class="blitz-wrap">
+          <div class="round-header">
+            <div class="round-progress">
+              <span class="round-badge">BLITZ MODE</span>
+              <span class="category-badge" id="blitz-combo">COMBO ×1.0</span>
+            </div>
+            <div class="header-right">
+              <div class="timer-wrap timer-blitz" id="blitz-timer-wrap">
+                <span class="timer-icon">⚡</span>
+                <span class="timer-value" id="blitz-timer-value">60</span>
+              </div>
+              <button type="button" class="quit-btn" id="btn-quit-blitz" title="Quit blitz">Quit</button>
+            </div>
+          </div>
+
+          <div class="timer-bar-track">
+            <div class="timer-bar-fill" id="blitz-timer-fill"></div>
+          </div>
+
+          <div class="prompt-card blitz-prompt-card">
+            <p class="prompt-eyebrow">NAME AS MANY DIFFERENT ANSWERS AS POSSIBLE</p>
+            <h2 class="prompt-text" id="blitz-prompt-text">Loading…</h2>
+            <p class="prompt-constraint hidden" id="blitz-constraint"></p>
+          </div>
+
+          <form class="answer-form" id="blitz-form" autocomplete="off">
+            <div class="input-row">
+              <input
+                type="text"
+                id="blitz-input"
+                class="answer-input"
+                placeholder="Type an answer & press Enter…"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button type="submit" class="btn-primary btn-submit" id="blitz-submit">Add</button>
+            </div>
+            <div class="feedback-line" id="blitz-feedback" role="alert"></div>
+          </form>
+
+          <div class="blitz-stats-row">
+            <div class="blitz-stat">
+              <span class="blitz-stat-num" id="blitz-score">0</span>
+              <span class="blitz-stat-lbl">Points</span>
+            </div>
+            <div class="blitz-stat">
+              <span class="blitz-stat-num" id="blitz-count">0</span>
+              <span class="blitz-stat-lbl">Found</span>
+            </div>
+            <div class="blitz-stat">
+              <span class="blitz-stat-num" id="blitz-best-tier">—</span>
+              <span class="blitz-stat-lbl">Rarest</span>
+            </div>
+          </div>
+
+          <div class="blitz-found-list" id="blitz-found-list"></div>
+
+          <div class="blitz-footer">
+            <button class="ghost-link" id="btn-blitz-end">Finish Early</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- SUMMARY VIEW -->
+      <section id="view-summary" class="view">
+        <div class="summary-card">
+          <div class="summary-badge" id="summary-zone">PATTERN REEF</div>
+          <h2 class="summary-title" id="summary-title">4,280m Deep</h2>
+          <p class="summary-sub" id="summary-sub">7 rounds completed • Seed #4821</p>
+
+          <div class="emoji-grid" id="summary-emoji-grid"></div>
+
+          <div class="summary-list" id="summary-list"></div>
+
+          <div class="summary-actions">
+            <button class="btn-primary btn-lg" id="btn-play-again">Play Again</button>
+            <button class="btn-secondary btn-lg" id="btn-summary-home">Home</button>
+            <button class="btn-secondary btn-lg" id="btn-copy-share">Copy Result</button>
+            <button class="btn-secondary btn-lg" id="btn-copy-challenge">Challenge Link</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- HOW TO PLAY MODAL -->
+  <div class="modal-backdrop hidden" id="modal-how" role="dialog" aria-modal="true" aria-labelledby="how-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="how-title">How to Play OUTLIER</h2>
+        <button class="icon-btn" id="btn-close-how" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p><strong>No hard formulas. Just creative math thinking.</strong></p>
+        <p>Each prompt accepts dozens of valid answers — but not all right answers score equally.</p>
+        <ul class="how-list">
+          <li><strong>Textbook answers</strong> (the first thing anyone thinks of, like <code>2/4</code> for 1/2 or <code>6×8</code> for 48) score low.</li>
+          <li><strong>Unusual, clever answers</strong> (like <code>37/74</code> or <code>9*6-6</code>) earn up to <strong>1,000 pts</strong> and drop you deeper toward the <strong>Outlier Core</strong>.</li>
+          <li>After each round you'll see <strong>why</strong> you got that score and alternative ways to think.</li>
+          <li><strong>Pass &amp; Play:</strong> Take secret turns with 2–4 friends. If two players give the <em>same</em> answer (or equivalent value), both hit a <strong>Collision</strong> and lose half points!</li>
+          <li><strong>Blitz Mode:</strong> 60 seconds, one prompt — submit as many distinct answers as possible to build a combo.</li>
+        </ul>
+      </div>
+      <button class="btn-primary btn-block" id="btn-got-it">Got It — Let's Think</button>
+    </div>
+  </div>
+
+  <!-- SEED MODAL -->
+  <div class="modal-backdrop hidden" id="modal-seed" role="dialog" aria-modal="true" aria-labelledby="seed-title">
+    <div class="modal-card modal-sm">
+      <div class="modal-head">
+        <h2 id="seed-title">Play a Challenge Seed</h2>
+        <button class="icon-btn" id="btn-close-seed" aria-label="Close">✕</button>
+      </div>
+      <form id="seed-form">
+        <p class="muted">Enter a friend's seed number to play the exact same 7 prompts.</p>
+        <input
+          type="text"
+          id="seed-input"
+          class="answer-input"
+          placeholder="e.g. 4821"
+          maxlength="12"
+        />
+        <button type="submit" class="btn-primary btn-block" style="margin-top: 12px">Start Seed Dive</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast" role="status"></div>
+
+  <script src="js/math-parser.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/prompts.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
