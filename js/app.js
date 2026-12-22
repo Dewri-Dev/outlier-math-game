@@ -7,6 +7,8 @@
   const P = window.PromptBank;
 
   const SOLO_ROUND_TIME = 25;
+  const SOLO_AUTO_ADVANCE_MS = 3500;
+  const MULTI_AUTO_ADVANCE_MS = 4000;
   const BLITZ_TIME = 60;
   const PLAYER_COLORS = ["#e11d48", "#2563eb", "#0d9488", "#d97706"];
 
@@ -48,6 +50,8 @@
     prompts: [],
     roundIdx: 0,
     timerId: null,
+    advanceTimerId: null,
+    advanceIntervalId: null,
     timeLeft: SOLO_ROUND_TIME,
     roundDuration: SOLO_ROUND_TIME,
     // Solo
@@ -113,6 +117,50 @@
       clearInterval(state.timerId);
       state.timerId = null;
     }
+    clearAutoAdvance();
+  }
+
+  function clearAutoAdvance() {
+    if (state.advanceTimerId !== null) {
+      clearTimeout(state.advanceTimerId);
+      state.advanceTimerId = null;
+    }
+    if (state.advanceIntervalId !== null) {
+      clearInterval(state.advanceIntervalId);
+      state.advanceIntervalId = null;
+    }
+  }
+
+  function startLocalAutoAdvance(btnEl, baseLabel, delayMs, onAdvance) {
+    clearAutoAdvance();
+    const endAt = Date.now() + delayMs;
+    const render = () => {
+      const left = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
+      btnEl.textContent = left > 0 ? `${baseLabel} (${left}s) →` : `${baseLabel} →`;
+    };
+    render();
+    state.advanceIntervalId = setInterval(render, 200);
+    state.advanceTimerId = setTimeout(() => {
+      clearAutoAdvance();
+      onAdvance();
+    }, delayMs);
+  }
+
+  function startOnlineAdvanceCountdown(advanceAt, isLast, isHost) {
+    clearAutoAdvance();
+    if (!advanceAt) return;
+    const baseLabel = isLast ? "Final Standings" : "Next Round";
+    const render = () => {
+      const serverNow = Date.now() + state.online.clockOffset;
+      const left = Math.max(0, Math.ceil((advanceAt - serverNow) / 1000));
+      if (isHost) {
+        $("btn-multi-next").textContent = left > 0 ? `${baseLabel} (${left}s) →` : `${baseLabel} →`;
+      } else {
+        $("multi-wait-host").textContent = left > 0 ? `Next question in ${left}s…` : "Loading next question…";
+      }
+    };
+    render();
+    state.advanceIntervalId = setInterval(render, 200);
   }
 
   function toast(msg) {
@@ -451,11 +499,22 @@
     renderExamples($("examples-list"), entry.examples);
 
     const isLast = state.roundIdx >= state.prompts.length - 1;
-    $("btn-next-round").textContent = isLast ? "See Dive Summary →" : "Next Round →";
-
     $("answer-form").classList.add("hidden");
     $("reveal-card").classList.remove("hidden");
     $("btn-next-round").focus();
+    startLocalAutoAdvance(
+      $("btn-next-round"),
+      isLast ? "See Dive Summary" : "Next Round",
+      SOLO_AUTO_ADVANCE_MS,
+      () => {
+        if (state.mode !== "solo") return;
+        if (state.roundIdx >= state.prompts.length - 1) finishSoloDive();
+        else {
+          state.roundIdx += 1;
+          loadSoloRound();
+        }
+      }
+    );
   }
 
   function finishSoloDive() {
@@ -923,6 +982,20 @@
     const exSource = state.turnAnswers.find((a) => a.examples)?.examples || [];
     const isLast = state.roundIdx >= state.prompts.length - 1;
     renderMultiRevealList(sorted, hadCollision, `Round ${state.roundIdx + 1} / ${state.prompts.length}`, exSource, isLast, true, false);
+    startLocalAutoAdvance(
+      $("btn-multi-next"),
+      isLast ? "Final Standings" : "Next Round",
+      MULTI_AUTO_ADVANCE_MS,
+      () => {
+        if (state.mode !== "multi") return;
+        if (state.roundIdx >= state.prompts.length - 1) {
+          showMatchSummary(state.players, state.prompts.length, `Seed #${state.seed}`);
+        } else {
+          state.roundIdx += 1;
+          startMultiRound();
+        }
+      }
+    );
   }
 
   function showMatchSummary(playersList, totalRounds, seedLabel) {
@@ -1207,6 +1280,7 @@
         isHost,
         !isHost
       );
+      startOnlineAdvanceCountdown(room.advanceAt, isLast, isHost);
     } else if (room.phase === "summary") {
       if (phaseChanged) {
         showMatchSummary(room.players, room.totalRounds, `Room ${room.code}`);
@@ -1418,6 +1492,7 @@
 
   $("btn-next-round").addEventListener("click", () => {
     A.click();
+    clearAutoAdvance();
     if (state.roundIdx >= state.prompts.length - 1) finishSoloDive();
     else {
       state.roundIdx += 1;
@@ -1428,6 +1503,7 @@
   $("btn-curtain-ready").addEventListener("click", () => revealMultiTurn());
   $("btn-multi-next").addEventListener("click", async () => {
     A.click();
+    clearAutoAdvance();
     if (state.mode === "online" && state.online.code) {
       await apiJson(`/api/rooms/${state.online.code}/next`, "POST", { playerId: state.online.playerId }).catch((err) =>
         toast(err.message)

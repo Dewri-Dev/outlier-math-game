@@ -18,6 +18,7 @@ const PUBLIC_DIR = __dirname;
 const PLAYER_COLORS = ["#e11d48", "#2563eb", "#0d9488", "#d97706", "#7c3aed", "#059669", "#db2777", "#0284c7"];
 const MAX_PLAYERS = 8;
 const ROOM_TTL_MS = 1000 * 60 * 60 * 2; // 2 hours idle cleanup
+const REVEAL_AUTO_ADVANCE_MS = 4000; // Auto-advance 4s after reveal so host never has to tap Next
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no ambiguous 0/O/1/I
 
 const MIME_TYPES = {
@@ -178,6 +179,7 @@ function buildRoomSnapshot(room, viewerId) {
     categories: room.categories || [],
     roundIdx: room.roundIdx,
     endsAt: room.endsAt,
+    advanceAt: room.advanceAt || null,
     serverTime: Date.now(),
     players,
     lockedCount: room.submissions.size,
@@ -217,6 +219,7 @@ function broadcastRoom(room) {
 function startRound(room) {
   clearRoomTimer(room);
   room.phase = "round";
+  room.advanceAt = null;
   room.submissions = new Map();
   room.lastReveal = null;
   if (room.roundTime > 0) {
@@ -228,6 +231,19 @@ function startRound(room) {
     room.endsAt = null;
   }
   broadcastRoom(room);
+}
+
+function advanceRound(room) {
+  clearRoomTimer(room);
+  room.advanceAt = null;
+  if (room.phase !== "reveal") return;
+  if (room.roundIdx >= room.totalRounds - 1) {
+    room.phase = "summary";
+    broadcastRoom(room);
+  } else {
+    room.roundIdx += 1;
+    startRound(room);
+  }
 }
 
 function resolveRound(room) {
@@ -297,6 +313,10 @@ function resolveRound(room) {
     examples: firstWithEx ? firstWithEx.examples : safeExamplesForMissed(prompt),
   };
   room.phase = "reveal";
+  room.advanceAt = Date.now() + REVEAL_AUTO_ADVANCE_MS;
+  room.timer = setTimeout(() => {
+    if (room.phase === "reveal") advanceRound(room);
+  }, REVEAL_AUTO_ADVANCE_MS);
   broadcastRoom(room);
 }
 
@@ -414,6 +434,7 @@ async function handleApi(req, res, url) {
       prompts: [],
       roundIdx: 0,
       endsAt: null,
+      advanceAt: null,
       timer: null,
       players: [player],
       submissions: new Map(),
@@ -574,18 +595,11 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, { ok: true, state: buildRoomSnapshot(room, player.id) });
   }
 
-  // Next round (host only)
+  // Next round (host manual skip-wait)
   if (action === "next") {
     if (body.playerId !== room.hostId) return sendJson(res, 403, { error: "Only the host can advance." });
     if (room.phase !== "reveal") return sendJson(res, 400, { error: "Not on reveal screen." });
-    if (room.roundIdx >= room.totalRounds - 1) {
-      clearRoomTimer(room);
-      room.phase = "summary";
-      broadcastRoom(room);
-    } else {
-      room.roundIdx += 1;
-      startRound(room);
-    }
+    advanceRound(room);
     return sendJson(res, 200, { ok: true, state: buildRoomSnapshot(room, body.playerId) });
   }
 
