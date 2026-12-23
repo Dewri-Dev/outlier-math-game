@@ -5,6 +5,7 @@
   const M = window.MathUtils;
   const A = window.OutlierAudio;
   const P = window.PromptBank;
+  const T = window.TreeGarden;
 
   const SOLO_ROUND_TIME = 25;
   const SOLO_AUTO_ADVANCE_MS = 3500;
@@ -397,12 +398,20 @@
     }
   }
 
-  function updateDepthGauge() {
+  function updateDepthGauge(lastDelta = null) {
     const maxDepth = state.prompts.length * 1000;
     const pct = M.clamp((state.totalDepth / maxDepth) * 100, 0, 100);
     $("depth-number").textContent = `${state.totalDepth.toLocaleString()}m`;
     $("depth-fill").style.height = `${pct}%`;
     $("depth-bob").style.top = `${pct}%`;
+    if (T && $("solo-tree-box")) {
+      T.renderGarden(
+        $("solo-tree-box"),
+        [{ name: "Your Tree", color: "#e11d48", score: state.totalDepth, delta: lastDelta }],
+        state.prompts.length,
+        { compact: true, animatePop: lastDelta > 0 }
+      );
+    }
   }
 
   function loadSoloRound() {
@@ -487,7 +496,7 @@
 
     state.soloHistory.push(entry);
     renderRoundDots();
-    updateDepthGauge();
+    updateDepthGauge(entry.score);
 
     $("reveal-tier-badge").textContent = entry.tier.label;
     $("reveal-tier-badge").style.background = entry.tier.color;
@@ -534,6 +543,15 @@
     $("summary-zone").textContent = zone;
     $("summary-title").textContent = `${state.totalDepth.toLocaleString()}m Deep`;
     $("summary-sub").textContent = `${state.prompts.length} rounds • ${state.isDaily ? "Daily Dive" : "Solo Dive"} #${state.seed}`;
+    if (T && $("summary-garden")) {
+      $("summary-garden").classList.remove("hidden");
+      T.renderGarden(
+        $("summary-garden"),
+        [{ name: "Your Tree", color: "#e11d48", score: state.totalDepth, isWinner: true }],
+        state.prompts.length,
+        { crownLeader: true, animatePop: true }
+      );
+    }
     $("summary-emoji-grid").textContent = state.soloHistory.map((h) => h.tier.emoji).join("");
 
     const list = $("summary-list");
@@ -664,6 +682,7 @@
     $("summary-zone").textContent = "BLITZ RESULT";
     $("summary-title").textContent = `${state.blitzScore.toLocaleString()} pts`;
     $("summary-sub").textContent = `${state.blitzFound.length} unique answers • Seed #${state.seed}`;
+    if ($("summary-garden")) $("summary-garden").classList.add("hidden");
     $("summary-emoji-grid").textContent = state.blitzFound.slice(0, 14).map((f) => f.tier.emoji).join("") || "⬛";
 
     const list = $("summary-list");
@@ -796,10 +815,19 @@
     startMultiRound();
   }
 
-  function renderStandings(playersList, showLockState = false) {
+  function renderStandings(playersList, showLockState = false, totalRounds = null) {
     const list = $("standings-list");
     list.innerHTML = "";
     const sorted = playersList.slice().sort((a, b) => b.score - a.score);
+    if (T && $("sidebar-garden")) {
+      const roundsForScale =
+        totalRounds || (state.mode === "online" && state.online.room ? state.online.room.totalRounds : state.prompts.length) || 5;
+      // Show top 2 trees side-by-side in the sidebar so phones stay clean & readable
+      T.renderGarden($("sidebar-garden"), sorted.slice(0, 2), roundsForScale, {
+        compact: true,
+        crownLeader: true,
+      });
+    }
     sorted.forEach((p, idx) => {
       const row = document.createElement("div");
       row.className = "standing-row";
@@ -915,10 +943,32 @@
     }
   }
 
-  function renderMultiRevealList(results, hadCollision, roundLabel, examples, isLast, showNextBtn, waitText) {
+  function renderMultiRevealList(results, hadCollision, roundLabel, examples, isLast, showNextBtn, waitText, gardenPlayers = null, totalRounds = 5) {
     $("multi-reveal-badge").textContent = hadCollision ? "💥 COLLISION!" : "ROUND RESULTS";
     $("multi-reveal-badge").style.background = hadCollision ? "#e11d48" : "#0d9488";
     $("multi-reveal-round").textContent = roundLabel;
+
+    if (T && $("multi-reveal-garden")) {
+      const deltaMap = {};
+      results.forEach((a) => {
+        const key = a.player ? a.player.id : a.playerId;
+        deltaMap[key] = { delta: a.finalScore, collided: a.collided };
+      });
+      const gardenItems = (gardenPlayers || results.map((a) => a.player || a)).map((p) => {
+        const info = deltaMap[p.id] || deltaMap[p.playerId] || {};
+        return {
+          name: p.name,
+          color: p.color,
+          score: p.score || 0,
+          delta: info.delta !== undefined ? info.delta : null,
+          collided: Boolean(info.collided),
+        };
+      });
+      T.renderGarden($("multi-reveal-garden"), gardenItems, totalRounds, {
+        animatePop: true,
+        crownLeader: true,
+      });
+    }
 
     const list = $("multi-results-list");
     list.innerHTML = "";
@@ -977,11 +1027,11 @@
       if (best >= 931) burstConfetti(["#e11d48", "#fbbf24", "#7c3aed"], 28);
     }
 
-    renderStandings(state.players);
+    renderStandings(state.players, false, state.prompts.length);
     const sorted = state.turnAnswers.slice().sort((a, b) => b.finalScore - a.finalScore);
     const exSource = state.turnAnswers.find((a) => a.examples)?.examples || [];
     const isLast = state.roundIdx >= state.prompts.length - 1;
-    renderMultiRevealList(sorted, hadCollision, `Round ${state.roundIdx + 1} / ${state.prompts.length}`, exSource, isLast, true, false);
+    renderMultiRevealList(sorted, hadCollision, `Round ${state.roundIdx + 1} / ${state.prompts.length}`, exSource, isLast, true, false, state.players, state.prompts.length);
     startLocalAutoAdvance(
       $("btn-multi-next"),
       isLast ? "Final Standings" : "Next Round",
@@ -1007,7 +1057,21 @@
     $("summary-zone").textContent = "MATCH COMPLETE";
     $("summary-title").textContent = `👑 ${winner.name} Wins!`;
     $("summary-sub").textContent = `${totalRounds} rounds • ${seedLabel}`;
-    $("summary-emoji-grid").textContent = sorted.map(() => "⚔").join(" ");
+    if (T && $("summary-garden")) {
+      $("summary-garden").classList.remove("hidden");
+      T.renderGarden(
+        $("summary-garden"),
+        sorted.map((p, idx) => ({
+          name: p.name,
+          color: p.color,
+          score: p.score,
+          isWinner: idx === 0 && p.score > 0,
+        })),
+        totalRounds,
+        { crownLeader: true, animatePop: true }
+      );
+    }
+    $("summary-emoji-grid").textContent = "";
 
     const list = $("summary-list");
     list.innerHTML = "";
@@ -1278,7 +1342,9 @@
         room.reveal.examples,
         isLast,
         isHost,
-        !isHost
+        !isHost,
+        room.players,
+        room.totalRounds
       );
       startOnlineAdvanceCountdown(room.advanceAt, isLast, isHost);
     } else if (room.phase === "summary") {

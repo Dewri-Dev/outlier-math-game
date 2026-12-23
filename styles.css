@@ -671,7 +671,7 @@ code {
 /* PLAY LAYOUT */
 .play-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 210px;
+  grid-template-columns: minmax(0, 1fr) 256px;
   gap: 20px;
   align-items: start;
 }
@@ -1153,8 +1153,193 @@ code {
   display: grid;
   grid-template-columns: 1fr 28px;
   gap: 10px;
-  height: 290px;
+  height: 185px;
+  margin-bottom: 12px;
+}
+
+/* ── Growing Tree Battle Garden ── */
+.sidebar-solo-tree {
+  margin-bottom: 12px;
+}
+
+.sidebar-garden {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.garden-arena {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  background: linear-gradient(180deg, #eff6ff 0%, #f0fdf4 78%, #fef3c7 100%);
+  border: 2px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px 10px 10px;
   margin-bottom: 14px;
+}
+
+.garden-summary {
+  padding: 18px 14px 12px;
+  margin: 0 0 18px;
+}
+
+.tree-plot {
+  flex: 1 1 118px;
+  max-width: 175px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.72);
+  border: 2px solid var(--border);
+  border-radius: 12px;
+  padding: 6px 6px 8px;
+  box-shadow: 2px 2px 0 rgba(18, 22, 31, 0.16);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.garden-compact .tree-plot {
+  flex: 1 1 auto;
+  max-width: none;
+  padding: 4px 4px 6px;
+}
+
+.tree-plot.tree-leader {
+  background: #fffbeb;
+  border-color: #d97706;
+  box-shadow: 3px 3px 0 #d97706;
+}
+
+.tree-stage-wrap {
+  position: relative;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.tree-svg {
+  width: 100%;
+  max-width: 120px;
+  height: auto;
+  display: block;
+}
+
+.garden-compact .tree-svg {
+  max-width: 84px;
+}
+
+.tree-sway {
+  transform-origin: 60px 132px;
+  animation: tree-sway 4.2s ease-in-out infinite;
+}
+
+@keyframes tree-sway {
+  0%, 100% {
+    transform: rotate(-1.2deg);
+  }
+  50% {
+    transform: rotate(1.2deg);
+  }
+}
+
+.tree-pop {
+  animation: tree-pop 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes tree-pop {
+  0% {
+    transform: scale(0.92) translateY(4px);
+  }
+  55% {
+    transform: scale(1.06) translateY(-4px);
+  }
+  100% {
+    transform: scale(1) translateY(0);
+  }
+}
+
+.tree-shake {
+  animation: shake 0.4s ease;
+}
+
+.tree-delta {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 99px;
+  border: 1.5px solid var(--border);
+  background: #fff;
+  z-index: 2;
+}
+
+.tree-delta.up {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.tree-delta.clash {
+  background: #ffe4e6;
+  color: var(--t-outlier);
+}
+
+.tree-meter {
+  width: 100%;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border);
+  overflow: hidden;
+  margin: 4px 0 5px;
+}
+
+.tree-meter-fill {
+  height: 100%;
+  border-radius: 99px;
+  transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tree-meta {
+  width: 100%;
+  text-align: center;
+  line-height: 1.25;
+}
+
+.tree-name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.garden-compact .tree-name {
+  font-size: 0.68rem;
+}
+
+.tree-name .p-swatch {
+  width: 8px;
+  height: 8px;
+}
+
+.tree-sub {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--muted);
+}
+
+.garden-compact .tree-sub {
+  font-size: 0.61rem;
 }
 
 .depth-zones {
@@ -1868,7 +2053,10 @@ code {
     position: static;
   }
   .depth-gauge {
-    height: 160px;
+    height: 120px;
+  }
+  .sidebar-garden .tree-svg {
+    max-width: 100px;
   }
   .stats-bar {
     grid-template-columns: repeat(2, 1fr);

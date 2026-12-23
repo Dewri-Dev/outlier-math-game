@@ -431,6 +431,7 @@
                 <span class="reveal-tier-badge" id="multi-reveal-badge">ROUND RESULTS</span>
                 <span class="muted" id="multi-reveal-round">Round 1</span>
               </div>
+              <div class="garden-arena" id="multi-reveal-garden"></div>
               <div class="multi-results-list" id="multi-results-list"></div>
               <div class="examples-box">
                 <span class="examples-label">Creative examples:</span>
@@ -446,9 +447,10 @@
           <!-- Side Depth Gauge -->
           <aside class="depth-sidebar" id="depth-sidebar">
             <div class="depth-header">
-              <span class="depth-label">MIND DEPTH</span>
+              <span class="depth-label">YOUR TREE</span>
               <span class="depth-number" id="depth-number">0m</span>
             </div>
+            <div class="sidebar-solo-tree" id="solo-tree-box"></div>
             <div class="depth-gauge">
               <div class="depth-zones">
                 <span style="top: 4%">Surface</span>
@@ -465,12 +467,13 @@
             <div class="round-dots" id="round-dots"></div>
           </aside>
 
-          <!-- Side Standings (Multiplayer) -->
+          <!-- Side Standings & Tree Garden (Multiplayer) -->
           <aside class="standings-sidebar hidden" id="standings-sidebar">
             <div class="depth-header">
-              <span class="depth-label">STANDINGS</span>
+              <span class="depth-label">TREE BATTLE</span>
               <span class="muted" id="standings-sub">Live</span>
             </div>
+            <div class="sidebar-garden" id="sidebar-garden"></div>
             <div class="standings-list" id="standings-list"></div>
           </aside>
         </div>
@@ -548,6 +551,8 @@
           <h2 class="summary-title" id="summary-title">4,280m Deep</h2>
           <p class="summary-sub" id="summary-sub">7 rounds completed • Seed #4821</p>
 
+          <div class="garden-arena garden-summary hidden" id="summary-garden"></div>
+
           <div class="emoji-grid" id="summary-emoji-grid"></div>
 
           <div class="summary-list" id="summary-list"></div>
@@ -611,6 +616,7 @@
   <script src="js/math-parser.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/prompts.js"></script>
+  <script src="js/trees.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
