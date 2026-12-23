@@ -11,10 +11,16 @@ const crypto = require("crypto");
 const MathUtils = require("./js/math-parser.js");
 globalThis.MathUtils = MathUtils;
 const PromptBank = require("./js/prompts.js");
+const Store = require("./store.js");
 
 const PORT = Number(process.env.PORT) || 8123;
 const HOST = process.env.HOST || "0.0.0.0";
 const PUBLIC_DIR = __dirname;
+const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || "").trim();
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "nayondeuri2004@gmail.com").trim().toLowerCase();
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex");
+const SESSION_COOKIE = "outlier_session";
+const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
 const PLAYER_COLORS = ["#e11d48", "#2563eb", "#0d9488", "#d97706", "#7c3aed", "#059669", "#db2777", "#0284c7"];
 const MAX_PLAYERS = 8;
 const ROOM_TTL_MS = 1000 * 60 * 60 * 2; // 2 hours idle cleanup
@@ -32,26 +38,127 @@ const MIME_TYPES = {
 };
 
 const rooms = new Map();
-const presenceClients = new Map(); // connId -> res
+const presenceClients = new Map(); // connId -> { res, vid, name, email, isGuest, mode, connectedAt }
 const seenVisitors = new Set(); // vid strings since process start
 let peakOnline = 0;
+
+/* ── Signed Session Helpers (HMAC-SHA256, zero dependencies) ── */
+function signSessionToken(payload) {
+  const data = Object.assign({}, payload, { exp: Date.now() + SESSION_TTL_MS });
+  const encoded = Buffer.from(JSON.stringify(data), "utf8").toString("base64url");
+  const sig = crypto.createHmac("sha256", SESSION_SECRET).update(encoded).digest("base64url");
+  return `${encoded}.${sig}`;
+}
+
+function verifySessionToken(token) {
+  if (!token || typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  const expected = crypto.createHmac("sha256", SESSION_SECRET).update(encoded).digest("base64url");
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+    if (!parsed || !parsed.sub || !parsed.exp || parsed.exp < Date.now()) return null;
+    return parsed;
+  } catch (_) {
+    return null;
+  }
+}
+
+function parseCookies(req) {
+  const raw = req.headers.cookie || "";
+  const out = {};
+  raw.split(";").forEach((part) => {
+    const idx = part.indexOf("=");
+    if (idx === -1) return;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    out[k] = decodeURIComponent(v);
+  });
+  return out;
+}
+
+function getSessionFromReq(req) {
+  const auth = req.headers.authorization || "";
+  if (auth.startsWith("Bearer ")) {
+    const t = auth.slice(7).trim();
+    const s = verifySessionToken(t);
+    if (s) return s;
+  }
+  const cookies = parseCookies(req);
+  if (cookies[SESSION_COOKIE]) {
+    return verifySessionToken(cookies[SESSION_COOKIE]);
+  }
+  return null;
+}
+
+function isAdminSession(session) {
+  return Boolean(session && session.email && String(session.email).toLowerCase() === ADMIN_EMAIL);
+}
+
+function buildSessionCookie(token, req) {
+  const isHttps = req.headers["x-forwarded-proto"] === "https" || process.env.NODE_ENV === "production";
+  const maxAge = Math.floor(SESSION_TTL_MS / 1000);
+  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isHttps ? "; Secure" : ""}`;
+}
+
+function clearSessionCookie() {
+  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+}
+
+async function verifyGoogleIdToken(idToken) {
+  if (!GOOGLE_CLIENT_ID) {
+    throw new Error("Google Sign-In is not configured on this server yet (missing GOOGLE_CLIENT_ID).");
+  }
+  if (!idToken || typeof idToken !== "string") {
+    throw new Error("Missing Google credential token.");
+  }
+  const url = `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`;
+  const res = await fetch(url);
+  const info = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(info.error_description || "Invalid Google token.");
+  }
+  if (info.aud !== GOOGLE_CLIENT_ID) {
+    throw new Error("Google token audience mismatch.");
+  }
+  if (info.email_verified !== "true" && info.email_verified !== true) {
+    throw new Error("Google account email is not verified.");
+  }
+  const iss = String(info.iss || "");
+  if (iss !== "accounts.google.com" && iss !== "https://accounts.google.com") {
+    throw new Error("Invalid Google token issuer.");
+  }
+  return {
+    sub: String(info.sub),
+    email: String(info.email).toLowerCase(),
+    name: sanitizeName(info.name || info.email.split("@")[0], "Player"),
+    picture: info.picture || null,
+  };
+}
 
 function getPresenceStats() {
   const online = presenceClients.size;
   if (online > peakOnline) peakOnline = online;
+  const lb = Store.getLeaderboard("depth", 1);
   return {
     online,
     visits: seenVisitors.size,
     peak: peakOnline,
     activeRooms: rooms.size,
+    totalPlayers: lb.totalPlayers,
+    totalGames: lb.totalGames,
   };
 }
 
 function broadcastPresence() {
   const payload = `data: ${JSON.stringify(getPresenceStats())}\n\n`;
-  for (const [id, res] of presenceClients.entries()) {
+  for (const [id, entry] of presenceClients.entries()) {
     try {
-      res.write(payload);
+      entry.res.write(payload);
     } catch (_) {
       presenceClients.delete(id);
     }
@@ -93,13 +200,18 @@ function sanitizeName(raw, fallback) {
   return cleaned || fallback;
 }
 
-function sendJson(res, status, data) {
+function sendJson(res, status, data, extraHeaders = {}) {
   const body = JSON.stringify(data);
-  res.writeHead(status, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store",
-    "Access-Control-Allow-Origin": "*",
-  });
+  res.writeHead(
+    status,
+    Object.assign(
+      {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+      extraHeaders
+    )
+  );
   res.end(body);
 }
 
@@ -264,6 +376,24 @@ function advanceRound(room) {
   if (room.phase !== "reveal") return;
   if (room.roundIdx >= room.totalRounds - 1) {
     room.phase = "summary";
+    // Record finished Online Room results into the persistent leaderboard
+    if (!room.resultsRecorded) {
+      room.resultsRecorded = true;
+      const topScore = Math.max(0, ...room.players.map((p) => p.score || 0));
+      for (const p of room.players) {
+        const key = p.accountKey || `guest:room-${p.id}`;
+        Store.recordGameResult({
+          playerKey: key,
+          name: p.name,
+          isGuest: !p.accountKey,
+          mode: "online",
+          points: p.score || 0,
+          outliers: p.outliers || 0,
+          won: topScore > 0 && (p.score || 0) === topScore,
+        });
+      }
+      broadcastPresence();
+    }
     broadcastRoom(room);
   } else {
     room.roundIdx += 1;
@@ -405,9 +535,9 @@ setInterval(() => {
       }
     }
   }
-  for (const [connId, res] of presenceClients.entries()) {
+  for (const [connId, entry] of presenceClients.entries()) {
     try {
-      res.write(": ping\n\n");
+      entry.res.write(": ping\n\n");
     } catch (_) {
       presenceClients.delete(connId);
     }
@@ -427,6 +557,15 @@ async function handleApi(req, res, url) {
     return res.end();
   }
 
+  // Public app config (Google Sign-In Client ID & storage mode)
+  if (pathname === "/api/config" && req.method === "GET") {
+    return sendJson(res, 200, {
+      googleClientId: GOOGLE_CLIENT_ID || null,
+      hasGoogleAuth: Boolean(GOOGLE_CLIENT_ID),
+      storage: Store.storageInfo(),
+    });
+  }
+
   // Server LAN URLs
   if (pathname === "/api/server-info" && req.method === "GET") {
     return sendJson(res, 200, {
@@ -440,12 +579,106 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, getPresenceStats());
   }
 
+  // Google Sign-In verification
+  if (pathname === "/api/auth/google" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    try {
+      const profile = await verifyGoogleIdToken(body.credential);
+      let user = Store.upsertGoogleUser(profile);
+      if (body.localStats && typeof body.localStats === "object") {
+        user = Store.mergeStatsIntoUser(user.key, body.localStats) || user;
+      }
+      const token = signSessionToken({ sub: profile.sub, email: profile.email, key: user.key });
+      return sendJson(
+        res,
+        200,
+        {
+          ok: true,
+          token,
+          user: Object.assign({}, Store.publicUserView(user), { email: user.email }),
+          isAdmin: profile.email === ADMIN_EMAIL,
+        },
+        { "Set-Cookie": buildSessionCookie(token, req) }
+      );
+    } catch (err) {
+      return sendJson(res, 401, { error: err.message || "Google sign-in failed." });
+    }
+  }
+
+  // Logout
+  if (pathname === "/api/auth/logout" && req.method === "POST") {
+    return sendJson(res, 200, { ok: true }, { "Set-Cookie": clearSessionCookie() });
+  }
+
+  // Current account profile & cloud save
+  if (pathname === "/api/account/me" && req.method === "GET") {
+    const session = getSessionFromReq(req);
+    if (!session) return sendJson(res, 200, { user: null, isAdmin: false });
+    let user = Store.getUser(session.key || `g:${session.sub}`);
+    if (!user) {
+      user = Store.upsertGoogleUser({ sub: session.sub, email: session.email, name: session.email.split("@")[0] });
+    }
+    return sendJson(res, 200, {
+      user: Object.assign({}, Store.publicUserView(user), { email: user.email }),
+      isAdmin: isAdminSession(session),
+    });
+  }
+
+  // Cloud save sync for signed-in Google accounts
+  if (pathname === "/api/account/save" && req.method === "POST") {
+    const session = getSessionFromReq(req);
+    if (!session) return sendJson(res, 401, { error: "Sign in with Google to save to the cloud." });
+    const body = await readJsonBody(req);
+    const key = session.key || `g:${session.sub}`;
+    const updated = Store.mergeStatsIntoUser(key, body.stats || {});
+    if (!updated) return sendJson(res, 404, { error: "Account not found." });
+    return sendJson(res, 200, {
+      ok: true,
+      user: Object.assign({}, Store.publicUserView(updated), { email: updated.email }),
+    });
+  }
+
+  // Public leaderboard (no emails leaked)
+  if (pathname === "/api/leaderboard" && req.method === "GET") {
+    const cat = String(url.searchParams.get("category") || "depth").toLowerCase();
+    const allowed = ["depth", "points", "blitz", "wins"];
+    const category = allowed.includes(cat) ? cat : "depth";
+    const session = getSessionFromReq(req);
+    const viewerKey = session ? session.key || `g:${session.sub}` : url.searchParams.get("viewerKey") || null;
+    const lb = Store.getLeaderboard(category, 50, viewerKey);
+    return sendJson(res, 200, Object.assign({}, lb, { online: presenceClients.size }));
+  }
+
+  // Record Solo Dive / Blitz result on leaderboard
+  if (pathname === "/api/leaderboard/submit" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    const session = getSessionFromReq(req);
+    const mode = body.mode === "blitz" ? "blitz" : "solo";
+    const cleanGuest = String(body.guestId || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
+    const playerKey = session ? session.key || `g:${session.sub}` : cleanGuest ? `guest:${cleanGuest}` : null;
+    if (!playerKey) return sendJson(res, 400, { error: "Missing player identity." });
+
+    const u = Store.recordGameResult({
+      playerKey,
+      name: sanitizeName(body.name, session ? "Player" : "Guest"),
+      isGuest: !session,
+      mode,
+      depth: Math.min(Math.max(0, Number(body.depth) || 0), 30000),
+      blitzScore: Math.min(Math.max(0, Number(body.blitzScore) || 0), 200000),
+      outliers: Math.min(Math.max(0, Number(body.outliers) || 0), 100),
+    });
+    broadcastPresence();
+    return sendJson(res, 200, { ok: true, user: Store.publicUserView(u) });
+  }
+
   // Live "Online Now" SSE stream (works across Home, Solo, Blitz, & Online Rooms)
   if (pathname === "/api/presence" && req.method === "GET") {
     const vid = String(url.searchParams.get("vid") || "").slice(0, 48) || generatePlayerId();
+    const session = getSessionFromReq(req);
     const connId = generatePlayerId();
+    const name = sanitizeName(url.searchParams.get("name"), session ? session.email.split("@")[0] : "Guest");
+    const mode = String(url.searchParams.get("mode") || "Home").slice(0, 32);
     seenVisitors.add(vid);
-    // Cap memory just in case
     if (seenVisitors.size > 50000) seenVisitors.clear();
 
     res.writeHead(200, {
@@ -455,16 +688,84 @@ async function handleApi(req, res, url) {
       "X-Accel-Buffering": "no",
     });
 
-    presenceClients.set(connId, res);
+    presenceClients.set(connId, {
+      res,
+      vid,
+      name,
+      email: session ? session.email : null,
+      isGuest: !session,
+      mode,
+      connectedAt: Date.now(),
+    });
     broadcastPresence();
 
     req.on("close", () => {
-      if (presenceClients.get(connId) === res) {
+      const existing = presenceClients.get(connId);
+      if (existing && existing.res === res) {
         presenceClients.delete(connId);
         broadcastPresence();
       }
     });
     return;
+  }
+
+  // Update live presence metadata (current screen/mode or display name)
+  if (pathname === "/api/presence/update" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    const vid = String(body.vid || "").slice(0, 48);
+    const session = getSessionFromReq(req);
+    let updated = false;
+    for (const entry of presenceClients.values()) {
+      if (vid && entry.vid === vid) {
+        if (body.name) entry.name = sanitizeName(body.name, entry.name);
+        if (body.mode) entry.mode = String(body.mode).slice(0, 32);
+        if (session) {
+          entry.email = session.email;
+          entry.isGuest = false;
+        }
+        updated = true;
+      }
+    }
+    return sendJson(res, 200, { ok: true, updated });
+  }
+
+  // ADMIN OVERVIEW (strictly restricted to verified Google session matching ADMIN_EMAIL)
+  if (pathname === "/api/admin/overview" && req.method === "GET") {
+    const session = getSessionFromReq(req);
+    if (!session) return sendJson(res, 401, { error: "Admin sign-in required." });
+    if (!isAdminSession(session)) return sendJson(res, 403, { error: "Forbidden: admin access only." });
+
+    const onlineUsers = [];
+    for (const [connId, entry] of presenceClients.entries()) {
+      onlineUsers.push({
+        connId,
+        name: entry.name,
+        email: entry.email,
+        isGuest: entry.isGuest,
+        mode: entry.mode,
+        connectedAt: entry.connectedAt,
+      });
+    }
+    const activeRooms = [];
+    for (const r of rooms.values()) {
+      activeRooms.push({
+        code: r.code,
+        phase: r.phase,
+        roundIdx: r.roundIdx,
+        totalRounds: r.totalRounds,
+        roundTime: r.roundTime,
+        players: r.players.map((p) => ({ name: p.name, score: p.score, connected: p.connected, isHost: p.id === r.hostId })),
+      });
+    }
+    return sendJson(res, 200, {
+      adminEmail: ADMIN_EMAIL,
+      storage: Store.storageInfo(),
+      stats: getPresenceStats(),
+      onlineUsers,
+      activeRooms,
+      users: Store.getAllUsersForAdmin(),
+      serverTime: Date.now(),
+    });
   }
 
   // Create room
@@ -477,8 +778,12 @@ async function handleApi(req, res, url) {
     const categories = parseCategories(body.categories);
     const seed = 1000 + crypto.randomInt(0, 9000);
 
+    const session = getSessionFromReq(req);
+    const cleanGuest = String(body.guestId || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
+    const accountKey = session ? session.key || `g:${session.sub}` : cleanGuest ? `guest:${cleanGuest}` : null;
     const player = {
       id: playerId,
+      accountKey,
       name: sanitizeName(body.name, "Host"),
       color: PLAYER_COLORS[0],
       score: 0,
@@ -499,6 +804,7 @@ async function handleApi(req, res, url) {
       roundIdx: 0,
       endsAt: null,
       advanceAt: null,
+      resultsRecorded: false,
       timer: null,
       players: [player],
       submissions: new Map(),
@@ -573,8 +879,12 @@ async function handleApi(req, res, url) {
     }
     const playerId = generatePlayerId();
     const color = PLAYER_COLORS[room.players.length % PLAYER_COLORS.length];
+    const session = getSessionFromReq(req);
+    const cleanGuest = String(body.guestId || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
+    const accountKey = session ? session.key || `g:${session.sub}` : cleanGuest ? `guest:${cleanGuest}` : null;
     const player = {
       id: playerId,
+      accountKey,
       name: sanitizeName(body.name, `Player ${room.players.length + 1}`),
       color,
       score: 0,
@@ -608,6 +918,7 @@ async function handleApi(req, res, url) {
     room.seed = 1000 + crypto.randomInt(0, 9000);
     room.prompts = PromptBank.generateRun(room.seed, room.totalRounds, room.categories);
     room.roundIdx = 0;
+    room.resultsRecorded = false;
     for (const p of room.players) {
       p.score = 0;
       p.collisions = 0;

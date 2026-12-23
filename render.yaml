@@ -7,3 +7,11 @@ services:
     startCommand: npm start
     healthCheckPath: /api/server-info
     autoDeploy: true
+    envVars:
+      - key: ADMIN_EMAIL
+        value: nayondeuri2004@gmail.com
+      - key: SESSION_SECRET
+        generateValue: true
+      # Set GOOGLE_CLIENT_ID in Render Dashboard to enable live Google Sign-In
+      - key: GOOGLE_CLIENT_ID
+        sync: false

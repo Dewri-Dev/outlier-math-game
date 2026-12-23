@@ -11,6 +11,7 @@
     rel="stylesheet"
   />
   <link rel="stylesheet" href="styles.css" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
   <div id="confetti-layer" aria-hidden="true"></div>
@@ -31,6 +32,12 @@
           <span class="online-label">online</span>
         </span>
         <span class="seed-pill hidden" id="seed-pill" title="Click to copy challenge link">#0000</span>
+        <button class="icon-btn" id="btn-leaderboard" aria-label="Leaderboard" title="Leaderboard">🏆</button>
+        <button class="admin-pill hidden" id="btn-admin" title="Admin Dashboard">🛡 Admin</button>
+        <button class="account-pill" id="btn-account" title="Account / Sign in">
+          <span class="acct-dot" id="acct-dot"></span>
+          <span id="acct-label">Sign in</span>
+        </button>
         <button class="icon-btn" id="btn-how" aria-label="How to play" title="How to play">?</button>
         <button class="icon-btn" id="btn-sound" aria-label="Toggle sound" title="Toggle sound">
           <span id="sound-icon">🔊</span>
@@ -544,6 +551,89 @@
         </div>
       </section>
 
+      <!-- LEADERBOARD VIEW -->
+      <section id="view-leaderboard" class="view">
+        <div class="panel-card wide-card">
+          <div class="panel-top-row">
+            <button class="back-link" id="btn-lb-back">← Back</button>
+            <button class="btn-secondary btn-sm" id="btn-lb-refresh">↻ Refresh</button>
+          </div>
+          <h2>🏆 Leaderboard</h2>
+          <p class="muted">See how many people have played OUTLIER and where you rank.</p>
+
+          <div class="mini-stats-grid" id="lb-stats-grid">
+            <div class="mini-stat"><strong id="lb-total-players">0</strong><span>Players</span></div>
+            <div class="mini-stat"><strong id="lb-total-games">0</strong><span>Games</span></div>
+            <div class="mini-stat"><strong id="lb-top-depth">0m</strong><span>Top Depth</span></div>
+            <div class="mini-stat"><strong id="lb-online-now">0</strong><span>Online</span></div>
+          </div>
+
+          <div class="tab-bar" id="lb-tabs">
+            <button class="tab-btn active" data-cat="depth">Best Depth</button>
+            <button class="tab-btn" data-cat="points">Total Points</button>
+            <button class="tab-btn" data-cat="blitz">Best Blitz</button>
+            <button class="tab-btn" data-cat="wins">Online Wins</button>
+          </div>
+
+          <div class="lb-your-rank hidden" id="lb-your-rank"></div>
+          <div class="lb-list" id="lb-list">
+            <div class="muted" style="text-align:center;padding:18px">Loading rankings…</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ADMIN DASHBOARD VIEW (Strictly gated to ADMIN_EMAIL on server) -->
+      <section id="view-admin" class="view">
+        <div class="panel-card wide-card">
+          <div class="panel-top-row">
+            <button class="back-link" id="btn-admin-back">← Back</button>
+            <span class="category-badge" id="admin-badge">ADMIN LIVE</span>
+          </div>
+          <h2>🛡 Admin Dashboard</h2>
+          <p class="muted" id="admin-sub">Live overview for nayondeuri2004@gmail.com</p>
+
+          <div class="mini-stats-grid">
+            <div class="mini-stat"><strong id="adm-online">0</strong><span>Online Now</span></div>
+            <div class="mini-stat"><strong id="adm-peak">0</strong><span>Peak Online</span></div>
+            <div class="mini-stat"><strong id="adm-visits">0</strong><span>Visits</span></div>
+            <div class="mini-stat"><strong id="adm-players">0</strong><span>Total Players</span></div>
+            <div class="mini-stat"><strong id="adm-games">0</strong><span>Total Games</span></div>
+            <div class="mini-stat"><strong id="adm-google">0</strong><span>Google Users</span></div>
+          </div>
+
+          <div class="admin-section">
+            <h3>Who Is Online Right Now</h3>
+            <div class="admin-list" id="adm-online-list"></div>
+          </div>
+
+          <div class="admin-section">
+            <h3>Active Online Rooms</h3>
+            <div class="admin-list" id="adm-rooms-list"></div>
+          </div>
+
+          <div class="admin-section">
+            <h3>All Players &amp; Rankings</h3>
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th>Player</th>
+                    <th>Type / Email</th>
+                    <th>Games</th>
+                    <th>Best Depth</th>
+                    <th>Wins</th>
+                    <th>Points</th>
+                  </tr>
+                </thead>
+                <tbody id="adm-users-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="admin-note" id="adm-storage-note"></div>
+        </div>
+      </section>
+
       <!-- SUMMARY VIEW -->
       <section id="view-summary" class="view">
         <div class="summary-card">
@@ -566,6 +656,63 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- ACCOUNT / GOOGLE LOGIN MODAL -->
+  <div class="modal-backdrop hidden" id="modal-auth" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <div class="modal-card modal-sm">
+      <div class="modal-head">
+        <h2 id="auth-title">Account &amp; Save</h2>
+        <button class="icon-btn" id="btn-close-auth" aria-label="Close">✕</button>
+      </div>
+
+      <!-- Signed-out view -->
+      <div id="auth-signed-out">
+        <p class="muted" style="margin-top:0">Sign in with Google to keep your stats &amp; leaderboard save synced — or play right away as a Guest.</p>
+
+        <div class="google-signin-box" id="google-signin-box">
+          <div id="google-btn-slot"></div>
+          <p class="auth-notice hidden" id="google-not-configured">
+            Google Sign-In activates once <code>GOOGLE_CLIENT_ID</code> is set on Render. You can play &amp; rank on the leaderboard as a Guest right now!
+          </p>
+        </div>
+
+        <div class="or-divider"><span>OR PLAY AS GUEST</span></div>
+
+        <form id="guest-name-form">
+          <label class="setup-label" for="guest-name-input">Guest Nickname</label>
+          <input
+            type="text"
+            id="guest-name-input"
+            class="answer-input"
+            style="width:100%;margin-bottom:10px"
+            placeholder="e.g. QuickMind"
+            maxlength="20"
+          />
+          <button type="submit" class="btn-secondary btn-block">Continue as Guest</button>
+        </form>
+        <div class="feedback-line" id="auth-error" role="alert"></div>
+      </div>
+
+      <!-- Signed-in view -->
+      <div id="auth-signed-in" class="hidden">
+        <div class="profile-card">
+          <div class="profile-avatar" id="profile-avatar">N</div>
+          <div class="profile-info">
+            <div class="profile-name" id="profile-name">Player</div>
+            <div class="profile-email muted" id="profile-email"></div>
+            <span class="admin-tag hidden" id="profile-admin-tag">🛡 Admin</span>
+          </div>
+        </div>
+        <div class="mini-stats-grid" style="margin-bottom:14px">
+          <div class="mini-stat"><strong id="prof-best">0m</strong><span>Best</span></div>
+          <div class="mini-stat"><strong id="prof-games">0</strong><span>Games</span></div>
+          <div class="mini-stat"><strong id="prof-wins">0</strong><span>Wins</span></div>
+        </div>
+        <button class="btn-primary btn-block hidden" id="btn-open-admin-modal" style="margin-bottom:8px">Open Admin Dashboard</button>
+        <button class="btn-secondary btn-block" id="btn-logout">Sign Out</button>
+      </div>
+    </div>
   </div>
 
   <!-- HOW TO PLAY MODAL -->

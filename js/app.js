@@ -41,6 +41,34 @@
       localStorage.setItem("outlier_name", name);
     } catch (_) {}
   }
+  function getGuestId() {
+    try {
+      let id = localStorage.getItem("outlier_guest_id");
+      if (!id) {
+        id = "g" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        localStorage.setItem("outlier_guest_id", id);
+      }
+      return id;
+    } catch (_) {
+      return "anon";
+    }
+  }
+  function getVisitorId() {
+    try {
+      let vid = sessionStorage.getItem("outlier_vid") || "";
+      if (!vid) {
+        vid = Math.random().toString(36).slice(2) + Date.now().toString(36);
+        sessionStorage.setItem("outlier_vid", vid);
+      }
+      return vid;
+    } catch (_) {
+      return String(Math.random()).slice(2);
+    }
+  }
+  function getDisplayName() {
+    if (state.auth.user && state.auth.user.name) return state.auth.user.name;
+    return loadSavedName() || "Guest";
+  }
 
   /* ── App State ── */
   const state = {
@@ -86,6 +114,16 @@
       lastPhase: null,
       lastRoundIdx: -1,
     },
+    // Account, Config, Leaderboard & Admin
+    auth: {
+      user: null,
+      isAdmin: false,
+      googleClientId: null,
+      storage: null,
+      gsiReady: false,
+    },
+    lbCategory: "depth",
+    adminRefreshId: null,
   };
 
   /* ── View Management ── */
@@ -111,6 +149,27 @@
     } else {
       seedPill.classList.add("hidden");
     }
+    if (name !== "admin" && state.adminRefreshId) {
+      clearInterval(state.adminRefreshId);
+      state.adminRefreshId = null;
+    }
+    const modeLabel =
+      name === "play"
+        ? state.mode === "online" && state.online.code
+          ? `Online Room ${state.online.code}`
+          : state.mode === "multi"
+          ? "Pass & Play"
+          : "Solo Dive"
+        : name === "blitz"
+        ? "Blitz"
+        : name === "online-lobby" && state.online.code
+        ? `Lobby ${state.online.code}`
+        : name === "leaderboard"
+        ? "Leaderboard"
+        : name === "admin"
+        ? "Admin"
+        : "Home";
+    reportPresenceUpdate(modeLabel);
   }
 
   function clearTimer() {
@@ -539,6 +598,7 @@
     stats.outliers += outlierCount;
     saveStats(stats);
     renderStats();
+    submitLeaderboardResult({ mode: "solo", depth: state.totalDepth, outliers: outlierCount });
 
     $("summary-zone").textContent = zone;
     $("summary-title").textContent = `${state.totalDepth.toLocaleString()}m Deep`;
@@ -678,6 +738,7 @@
       saveStats(stats);
     }
     renderStats();
+    submitLeaderboardResult({ mode: "blitz", blitzScore: state.blitzScore });
 
     $("summary-zone").textContent = "BLITZ RESULT";
     $("summary-title").textContent = `${state.blitzScore.toLocaleString()} pts`;
@@ -1121,7 +1182,7 @@
     saveName(name);
     $("online-menu-error").textContent = "";
     try {
-      const data = await apiJson("/api/rooms", "POST", { name, rounds: 5, roundTime: 35 });
+      const data = await apiJson("/api/rooms", "POST", { name, rounds: 5, roundTime: 35, guestId: getGuestId() });
       state.mode = "online";
       state.online.code = data.code;
       state.online.playerId = data.playerId;
@@ -1149,7 +1210,7 @@
     try {
       const info = await apiJson("/api/server-info").catch(() => ({ lanUrls: [] }));
       state.online.lanUrls = info.lanUrls || [];
-      const data = await apiJson(`/api/rooms/${code}/join`, "POST", { name });
+      const data = await apiJson(`/api/rooms/${code}/join`, "POST", { name, guestId: getGuestId() });
       state.mode = "online";
       state.online.code = data.code;
       state.online.playerId = data.playerId;
@@ -1664,38 +1725,403 @@
     });
   });
 
-  /* ── Live "Online Now" Presence Counter ── */
-  function connectPresence() {
-    if (!["http:", "https:"].includes(window.location.protocol) || typeof EventSource === "undefined") return;
-    let vid = "";
-    try {
-      vid = sessionStorage.getItem("outlier_vid") || "";
-      if (!vid) {
-        vid = Math.random().toString(36).slice(2) + Date.now().toString(36);
-        sessionStorage.setItem("outlier_vid", vid);
+  /* ── Account, Google Login, Leaderboard & Admin ── */
+  function isHttpOrigin() {
+    return ["http:", "https:"].includes(window.location.protocol);
+  }
+
+  function updateAccountUI() {
+    const user = state.auth.user;
+    const isAdmin = state.auth.isAdmin;
+    const dot = $("acct-dot");
+    const label = $("acct-label");
+    if (user) {
+      dot.classList.add("signed-in");
+      label.textContent = user.name.split(" ")[0];
+      $("btn-admin").classList.toggle("hidden", !isAdmin);
+      $("auth-signed-out").classList.add("hidden");
+      $("auth-signed-in").classList.remove("hidden");
+      $("profile-name").textContent = user.name;
+      $("profile-email").textContent = user.email || "";
+      $("profile-admin-tag").classList.toggle("hidden", !isAdmin);
+      $("btn-open-admin-modal").classList.toggle("hidden", !isAdmin);
+      $("prof-best").textContent = `${(user.bestDepth || 0).toLocaleString()}m`;
+      $("prof-games").textContent = user.gamesPlayed || 0;
+      $("prof-wins").textContent = user.wins || 0;
+      const av = $("profile-avatar");
+      if (user.picture) {
+        av.innerHTML = `<img src="${escapeHtml(user.picture)}" alt="" referrerpolicy="no-referrer" />`;
+      } else {
+        av.textContent = (user.name || "P").charAt(0).toUpperCase();
       }
-    } catch (_) {
-      vid = String(Math.random()).slice(2);
+      // Merge cloud stats down into localStorage for Home summary
+      const local = loadStats();
+      const merged = {
+        dives: Math.max(local.dives, user.dives || 0),
+        bestDepth: Math.max(local.bestDepth, user.bestDepth || 0),
+        outliers: Math.max(local.outliers, user.outliers || 0),
+        bestBlitz: Math.max(local.bestBlitz, user.bestBlitz || 0),
+      };
+      saveStats(merged);
+      renderStats();
+    } else {
+      dot.classList.remove("signed-in");
+      const saved = loadSavedName();
+      label.textContent = saved ? saved.split(" ")[0] : "Sign in";
+      $("btn-admin").classList.add("hidden");
+      $("auth-signed-in").classList.add("hidden");
+      $("auth-signed-out").classList.remove("hidden");
+      $("guest-name-input").value = saved || "";
     }
+  }
+
+  async function initAccountAndConfig() {
+    if (!isHttpOrigin()) return;
+    try {
+      const cfg = await apiJson("/api/config");
+      state.auth.googleClientId = cfg.googleClientId || null;
+      state.auth.storage = cfg.storage || null;
+    } catch (_) {}
+    try {
+      const me = await apiJson("/api/account/me");
+      state.auth.user = me.user || null;
+      state.auth.isAdmin = Boolean(me.isAdmin);
+    } catch (_) {}
+    updateAccountUI();
+  }
+
+  function renderGoogleButton() {
+    const slot = $("google-btn-slot");
+    const notice = $("google-not-configured");
+    if (!slot || !notice) return;
+    if (!state.auth.googleClientId) {
+      slot.innerHTML = "";
+      notice.classList.remove("hidden");
+      return;
+    }
+    notice.classList.add("hidden");
+    const tryInit = () => {
+      if (window.google && window.google.accounts && window.google.accounts.id) {
+        if (!state.auth.gsiReady) {
+          window.google.accounts.id.initialize({
+            client_id: state.auth.googleClientId,
+            callback: handleGoogleCredential,
+          });
+          state.auth.gsiReady = true;
+        }
+        slot.innerHTML = "";
+        window.google.accounts.id.renderButton(slot, {
+          theme: "outline",
+          size: "large",
+          width: 280,
+          text: "continue_with",
+          shape: "pill",
+        });
+        return true;
+      }
+      return false;
+    };
+    if (!tryInit()) {
+      setTimeout(tryInit, 600);
+    }
+  }
+
+  async function handleGoogleCredential(response) {
+    $("auth-error").textContent = "";
+    try {
+      const data = await apiJson("/api/auth/google", "POST", {
+        credential: response.credential,
+        localStats: loadStats(),
+      });
+      state.auth.user = data.user;
+      state.auth.isAdmin = Boolean(data.isAdmin);
+      if (data.user && data.user.name) saveName(data.user.name);
+      updateAccountUI();
+      reportPresenceUpdate(null);
+      toast(`Signed in as ${data.user.name}!`);
+      $("modal-auth").classList.add("hidden");
+    } catch (err) {
+      $("auth-error").textContent = err.message || "Google sign-in failed.";
+    }
+  }
+
+  async function submitLeaderboardResult(payload) {
+    if (!isHttpOrigin()) return;
+    try {
+      const res = await apiJson(
+        "/api/leaderboard/submit",
+        "POST",
+        Object.assign({ name: getDisplayName(), guestId: getGuestId() }, payload)
+      );
+      if (state.auth.user && res.user) {
+        state.auth.user = Object.assign({}, state.auth.user, res.user);
+        updateAccountUI();
+      }
+    } catch (_) {}
+  }
+
+  async function openLeaderboard(cat = state.lbCategory) {
+    A.click();
+    state.lbCategory = cat;
+    document.querySelectorAll("#lb-tabs .tab-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.cat === cat);
+    });
+    showView("leaderboard");
+    await loadLeaderboard(cat);
+  }
+
+  async function loadLeaderboard(cat = state.lbCategory) {
+    const list = $("lb-list");
+    if (!isHttpOrigin()) {
+      list.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Open via the live server to see the global leaderboard.</div>`;
+      return;
+    }
+    try {
+      const viewerKey = state.auth.user ? state.auth.user.key : `guest:${getGuestId()}`;
+      const data = await apiJson(`/api/leaderboard?category=${encodeURIComponent(cat)}&viewerKey=${encodeURIComponent(viewerKey)}`);
+      $("lb-total-players").textContent = (data.totalPlayers || 0).toLocaleString();
+      $("lb-total-games").textContent = (data.totalGames || 0).toLocaleString();
+      $("lb-top-depth").textContent = `${(data.topDepth || 0).toLocaleString()}m`;
+      $("lb-online-now").textContent = data.online || 0;
+
+      const yr = $("lb-your-rank");
+      if (data.viewerRank) {
+        yr.textContent = `Your rank: #${data.viewerRank} out of ${data.totalPlayers} player${data.totalPlayers === 1 ? "" : "s"}`;
+        yr.classList.remove("hidden");
+      } else {
+        yr.classList.add("hidden");
+      }
+
+      list.innerHTML = "";
+      if (!data.entries || !data.entries.length) {
+        list.innerHTML = `<div class="muted" style="text-align:center;padding:20px">No games recorded yet — finish a Solo Dive, Blitz, or Online match to claim #1!</div>`;
+        return;
+      }
+
+      data.entries.forEach((entry) => {
+        const isMe = entry.key === viewerKey;
+        const medal = entry.rank === 1 ? "🥇" : entry.rank === 2 ? "🥈" : entry.rank === 3 ? "🥉" : `#${entry.rank}`;
+        const metricVal =
+          cat === "depth"
+            ? `${entry.bestDepth.toLocaleString()}m`
+            : cat === "points"
+            ? `${entry.totalPoints.toLocaleString()}`
+            : cat === "blitz"
+            ? `${entry.bestBlitz.toLocaleString()}`
+            : `${entry.wins} win${entry.wins === 1 ? "" : "s"}`;
+
+        const row = document.createElement("div");
+        row.className = "lb-row" + (isMe ? " me" : "");
+        const avHtml = entry.picture
+          ? `<img src="${escapeHtml(entry.picture)}" alt="" referrerpolicy="no-referrer" />`
+          : escapeHtml((entry.name || "P").charAt(0).toUpperCase());
+        row.innerHTML = `
+          <span class="lb-rank">${medal}</span>
+          <span class="lb-avatar">${avHtml}</span>
+          <div class="lb-main">
+            <div class="lb-name">
+              ${escapeHtml(entry.name)}
+              <span class="lb-tag ${entry.isGuest ? "" : "google"}">${entry.isGuest ? "Guest" : "Google"}</span>
+              ${isMe ? '<span class="lb-tag">YOU</span>' : ""}
+            </div>
+            <div class="lb-sub">${entry.gamesPlayed} game${entry.gamesPlayed === 1 ? "" : "s"} • ${entry.outliers} outlier${entry.outliers === 1 ? "" : "s"}</div>
+          </div>
+          <span class="lb-score">${metricVal}</span>
+        `;
+        list.appendChild(row);
+      });
+    } catch (err) {
+      list.innerHTML = `<div class="feedback-line" style="text-align:center">${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  async function openAdminDashboard() {
+    A.click();
+    showView("admin");
+    await loadAdminOverview();
+    if (state.adminRefreshId) clearInterval(state.adminRefreshId);
+    state.adminRefreshId = setInterval(() => loadAdminOverview(), 5000);
+  }
+
+  function formatAgo(ts) {
+    const sec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+    if (sec < 60) return `${sec}s`;
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `${min}m`;
+    return `${Math.floor(min / 60)}h ${min % 60}m`;
+  }
+
+  async function loadAdminOverview() {
+    try {
+      const data = await apiJson("/api/admin/overview");
+      $("adm-online").textContent = data.stats.online;
+      $("adm-peak").textContent = data.stats.peak;
+      $("adm-visits").textContent = data.stats.visits;
+      $("adm-players").textContent = data.stats.totalPlayers;
+      $("adm-games").textContent = data.stats.totalGames;
+      const googleCount = (data.users || []).filter((u) => !u.isGuest).length;
+      $("adm-google").textContent = googleCount;
+
+      const onlineList = $("adm-online-list");
+      onlineList.innerHTML = "";
+      if (!data.onlineUsers.length) {
+        onlineList.innerHTML = `<div class="muted">No active connections right now.</div>`;
+      } else {
+        data.onlineUsers.forEach((u) => {
+          const row = document.createElement("div");
+          row.className = "lb-row";
+          row.innerHTML = `
+            <span class="live-dot"></span>
+            <div class="lb-main">
+              <div class="lb-name">${escapeHtml(u.name)} <span class="lb-tag ${u.isGuest ? "" : "google"}">${u.isGuest ? "Guest" : escapeHtml(u.email)}</span></div>
+              <div class="lb-sub">${escapeHtml(u.mode)} • online ${formatAgo(u.connectedAt)}</div>
+            </div>
+          `;
+          onlineList.appendChild(row);
+        });
+      }
+
+      const roomsList = $("adm-rooms-list");
+      roomsList.innerHTML = "";
+      if (!data.activeRooms.length) {
+        roomsList.innerHTML = `<div class="muted">No active online rooms right now.</div>`;
+      } else {
+        data.activeRooms.forEach((r) => {
+          const row = document.createElement("div");
+          row.className = "lb-row";
+          row.innerHTML = `
+            <span class="lb-rank" style="min-width:52px">${escapeHtml(r.code)}</span>
+            <div class="lb-main">
+              <div class="lb-name">${r.phase.toUpperCase()} • R${r.roundIdx + 1}/${r.totalRounds}</div>
+              <div class="lb-sub">${r.players.map((p) => `${escapeHtml(p.name)} (${p.score})`).join(", ")}</div>
+            </div>
+          `;
+          roomsList.appendChild(row);
+        });
+      }
+
+      const tbody = $("adm-users-body");
+      tbody.innerHTML = "";
+      (data.users || []).forEach((u) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td><strong>${escapeHtml(u.name)}</strong></td>
+          <td>${u.isGuest ? "Guest" : escapeHtml(u.email || "Google")}</td>
+          <td>${u.gamesPlayed}</td>
+          <td>${(u.bestDepth || 0).toLocaleString()}m</td>
+          <td>${u.wins || 0}</td>
+          <td>${(u.totalPoints || 0).toLocaleString()}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      $("adm-storage-note").textContent =
+        data.storage && data.storage.mode === "persistent-disk"
+          ? "Storage: Persistent disk attached — leaderboard survives restarts."
+          : "Storage: local JSON file (data/store.json). Note: On Render's Free tier, local disk resets on redeploy/spin-down unless you attach a persistent disk or database.";
+    } catch (err) {
+      toast(err.message || "Admin access denied.");
+      if (state.adminRefreshId) {
+        clearInterval(state.adminRefreshId);
+        state.adminRefreshId = null;
+      }
+      showView("home");
+    }
+  }
+
+  /* ── Live "Online Now" Presence Counter ── */
+  function reportPresenceUpdate(modeLabel) {
+    if (!isHttpOrigin()) return;
+    fetch("/api/presence/update", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        vid: getVisitorId(),
+        name: getDisplayName(),
+        mode: modeLabel || undefined,
+      }),
+    }).catch(() => {});
+  }
+
+  function connectPresence() {
+    if (!isHttpOrigin() || typeof EventSource === "undefined") return;
+    const vid = getVisitorId();
     const pill = $("online-pill");
     const countEl = $("online-count");
     try {
-      const es = new EventSource(`/api/presence?vid=${encodeURIComponent(vid)}`);
+      const url = `/api/presence?vid=${encodeURIComponent(vid)}&name=${encodeURIComponent(getDisplayName())}&mode=Home`;
+      const es = new EventSource(url);
       es.onmessage = (evt) => {
         try {
           const data = JSON.parse(evt.data);
           countEl.textContent = data.online;
-          pill.title = `${data.online} online now • ${data.visits} visit${data.visits === 1 ? "" : "s"} • Peak: ${data.peak}`;
+          pill.title = `${data.online} online now • ${data.totalPlayers || 0} total players • ${data.visits} visits`;
           pill.classList.remove("hidden");
         } catch (_) {}
       };
     } catch (_) {}
   }
 
+  /* ── Event Wiring for Leaderboard, Auth & Admin ── */
+  $("btn-leaderboard").addEventListener("click", () => openLeaderboard(state.lbCategory));
+  $("btn-lb-back").addEventListener("click", () => {
+    A.click();
+    showView("home");
+  });
+  $("btn-lb-refresh").addEventListener("click", () => loadLeaderboard(state.lbCategory));
+  $("lb-tabs").addEventListener("click", (e) => {
+    const btn = e.target.closest(".tab-btn");
+    if (!btn) return;
+    openLeaderboard(btn.dataset.cat);
+  });
+
+  $("btn-admin").addEventListener("click", () => openAdminDashboard());
+  $("btn-admin-back").addEventListener("click", () => {
+    A.click();
+    showView("home");
+  });
+  $("btn-open-admin-modal").addEventListener("click", () => {
+    $("modal-auth").classList.add("hidden");
+    openAdminDashboard();
+  });
+
+  $("btn-account").addEventListener("click", () => {
+    A.click();
+    $("auth-error").textContent = "";
+    updateAccountUI();
+    $("modal-auth").classList.remove("hidden");
+    if (!state.auth.user) renderGoogleButton();
+  });
+  $("btn-close-auth").addEventListener("click", () => $("modal-auth").classList.add("hidden"));
+  $("modal-auth").addEventListener("click", (e) => {
+    if (e.target.id === "modal-auth") $("modal-auth").classList.add("hidden");
+  });
+
+  $("guest-name-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const n = $("guest-name-input").value.trim() || "Guest";
+    saveName(n);
+    updateAccountUI();
+    reportPresenceUpdate(null);
+    $("modal-auth").classList.add("hidden");
+    toast(`Playing as Guest: ${n}`);
+  });
+
+  $("btn-logout").addEventListener("click", async () => {
+    await apiJson("/api/auth/logout", "POST").catch(() => {});
+    state.auth.user = null;
+    state.auth.isAdmin = false;
+    updateAccountUI();
+    reportPresenceUpdate("Home");
+    $("modal-auth").classList.add("hidden");
+    if (document.getElementById("view-admin").classList.contains("active")) showView("home");
+    toast("Signed out.");
+  });
+
   /* ── Init ── */
   updateSoundUI();
   renderStats();
-  connectPresence();
+  initAccountAndConfig().then(() => connectPresence());
 
   const params = new URLSearchParams(window.location.search);
   const urlRoom = params.get("room");
