@@ -843,6 +843,25 @@ code {
   box-shadow: var(--shadow-sm);
 }
 
+.home-legal {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.home-legal a {
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.home-legal a:hover {
+  color: var(--ink);
+}
+
 .stat-item {
   text-align: center;
 }

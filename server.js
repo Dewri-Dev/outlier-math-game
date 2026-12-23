@@ -991,6 +991,8 @@ async function handleApi(req, res, url) {
 function serveStatic(req, res, url) {
   let reqPath = decodeURIComponent(url.pathname);
   if (reqPath === "/") reqPath = "/index.html";
+  else if (reqPath === "/privacy" || reqPath === "/privacy/") reqPath = "/privacy.html";
+  else if (reqPath === "/terms" || reqPath === "/terms/") reqPath = "/terms.html";
   const resolved = path.normalize(path.join(PUBLIC_DIR, reqPath));
   if (!resolved.startsWith(PUBLIC_DIR)) {
     res.writeHead(403);
