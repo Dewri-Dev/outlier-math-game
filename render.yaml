@@ -3,7 +3,7 @@ services:
     name: outlier-math-game
     runtime: node
     plan: free
-    buildCommand: ""
+    buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /api/server-info
     autoDeploy: true
@@ -14,4 +14,7 @@ services:
         generateValue: true
       # Set GOOGLE_CLIENT_ID in Render Dashboard to enable live Google Sign-In
       - key: GOOGLE_CLIENT_ID
+        sync: false
+      # Set MONGODB_URI in Render Dashboard to persist player data in MongoDB Atlas
+      - key: MONGODB_URI
         sync: false

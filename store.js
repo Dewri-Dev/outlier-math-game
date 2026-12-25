@@ -1,4 +1,4 @@
-/* OUTLIER — Lightweight Persistent Store (Atomic JSON File) */
+/* OUTLIER — Persistent Store (MongoDB Atlas with local atomic JSON fallback) */
 "use strict";
 
 const fs = require("fs");
@@ -6,6 +6,8 @@ const path = require("path");
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const STORE_FILE = path.join(DATA_DIR, "store.json");
+const MONGODB_URI = (process.env.MONGODB_URI || "").trim();
+const MONGODB_DB = (process.env.MONGODB_DB || "").trim();
 
 const DEFAULT_STORE = {
   version: 1,
@@ -16,8 +18,19 @@ const DEFAULT_STORE = {
   users: {}, // key: "g:<subId>" or "guest:<guestId>"
 };
 
-let store = loadStore();
+let store = loadLocalStore();
 let saveTimer = null;
+
+// MongoDB Atlas runtime state
+let mongoClient = null;
+let usersCol = null;
+let metaCol = null;
+let mongoConnected = false;
+let mongoDbName = null;
+let mongoError = null;
+let dirtyUsers = new Set();
+let metaDirty = false;
+let flushInFlight = null;
 
 function ensureDataDir() {
   if (!fs.existsSync(DATA_DIR)) {
@@ -25,7 +38,7 @@ function ensureDataDir() {
   }
 }
 
-function loadStore() {
+function loadLocalStore() {
   try {
     ensureDataDir();
     if (fs.existsSync(STORE_FILE)) {
@@ -43,11 +56,7 @@ function loadStore() {
   return JSON.parse(JSON.stringify(DEFAULT_STORE));
 }
 
-function flushStore() {
-  if (saveTimer) {
-    clearTimeout(saveTimer);
-    saveTimer = null;
-  }
+function flushLocalStore() {
   try {
     ensureDataDir();
     const tmp = STORE_FILE + ".tmp";
@@ -58,10 +67,168 @@ function flushStore() {
   }
 }
 
+function resolveMongoDbName(client) {
+  if (MONGODB_DB) return MONGODB_DB;
+  const fromUri = client && client.options && client.options.dbName;
+  if (fromUri && fromUri !== "test") return fromUri;
+  return "outlier";
+}
+
+async function init() {
+  if (!MONGODB_URI) {
+    console.log("Store mode: local JSON file (set MONGODB_URI to enable MongoDB Atlas).");
+    return storageInfo();
+  }
+
+  let MongoClient;
+  try {
+    ({ MongoClient } = require("mongodb"));
+  } catch (err) {
+    mongoError = "mongodb package not installed";
+    console.error("MONGODB_URI is set, but 'mongodb' package is missing:", err.message);
+    return storageInfo();
+  }
+
+  try {
+    const client = new MongoClient(MONGODB_URI, {
+      serverSelectionTimeoutMS: 8000,
+      maxPoolSize: 5,
+    });
+    await client.connect();
+    mongoClient = client;
+    mongoDbName = resolveMongoDbName(client);
+    const db = client.db(mongoDbName);
+    usersCol = db.collection("users");
+    metaCol = db.collection("meta");
+
+    const [metaDoc, userDocs] = await Promise.all([
+      metaCol.findOne({ _id: "global" }),
+      usersCol.find({}).toArray(),
+    ]);
+
+    if (metaDoc || userDocs.length > 0) {
+      const hydratedUsers = {};
+      for (const doc of userDocs) {
+        const key = doc.key || doc._id;
+        if (!key) continue;
+        const copy = Object.assign({}, doc);
+        delete copy._id;
+        copy.key = key;
+        hydratedUsers[key] = copy;
+      }
+      store = {
+        version: 1,
+        meta: Object.assign(
+          { createdAt: Date.now(), totalGames: 0 },
+          metaDoc ? { createdAt: metaDoc.createdAt, totalGames: metaDoc.totalGames } : {}
+        ),
+        users: hydratedUsers,
+      };
+      console.log(
+        `Store mode: MongoDB Atlas connected (db="${mongoDbName}", users=${userDocs.length}, games=${store.meta.totalGames}).`
+      );
+    } else {
+      // Fresh database — seed with any existing local users/meta
+      const localKeys = Object.keys(store.users || {});
+      for (const k of localKeys) dirtyUsers.add(k);
+      metaDirty = true;
+      console.log(
+        `Store mode: MongoDB Atlas connected (db="${mongoDbName}", initialized fresh${localKeys.length ? `, seeding ${localKeys.length} local users` : ""}).`
+      );
+    }
+
+    mongoConnected = true;
+    mongoError = null;
+    if (dirtyUsers.size > 0 || metaDirty) {
+      await flushStore();
+    }
+  } catch (err) {
+    mongoConnected = false;
+    mongoError = err.message || "Connection failed";
+    console.error("Failed to connect to MongoDB Atlas (falling back to local JSON):", mongoError);
+  }
+  return storageInfo();
+}
+
+async function flushMongo() {
+  if (!mongoConnected || !usersCol || !metaCol) return;
+  if (dirtyUsers.size === 0 && !metaDirty) return;
+
+  const keys = Array.from(dirtyUsers);
+  const saveMeta = metaDirty;
+  dirtyUsers.clear();
+  metaDirty = false;
+
+  try {
+    const ops = [];
+    for (const key of keys) {
+      const u = store.users[key];
+      if (!u) continue;
+      ops.push({
+        updateOne: {
+          filter: { _id: key },
+          update: { $set: Object.assign({ _id: key }, u) },
+          upsert: true,
+        },
+      });
+    }
+    const tasks = [];
+    if (ops.length > 0) tasks.push(usersCol.bulkWrite(ops, { ordered: false }));
+    if (saveMeta) {
+      tasks.push(
+        metaCol.updateOne(
+          { _id: "global" },
+          { $set: { _id: "global", createdAt: store.meta.createdAt, totalGames: store.meta.totalGames } },
+          { upsert: true }
+        )
+      );
+    }
+    await Promise.all(tasks);
+  } catch (err) {
+    // Re-queue failed writes so nothing is silently dropped
+    for (const k of keys) dirtyUsers.add(k);
+    if (saveMeta) metaDirty = true;
+    console.error("MongoDB flush failed (will retry):", err.message);
+  }
+}
+
+async function flushStore() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  if (mongoConnected) {
+    if (flushInFlight) {
+      await flushInFlight;
+    }
+    if (dirtyUsers.size > 0 || metaDirty) {
+      flushInFlight = flushMongo().finally(() => {
+        flushInFlight = null;
+      });
+      await flushInFlight;
+    }
+    return;
+  }
+  flushLocalStore();
+}
+
 function scheduleSave() {
   if (saveTimer) return;
-  saveTimer = setTimeout(flushStore, 350);
+  saveTimer = setTimeout(() => {
+    flushStore().catch(() => {});
+  }, 350);
   if (saveTimer.unref) saveTimer.unref();
+}
+
+async function close() {
+  await flushStore();
+  if (mongoClient) {
+    try {
+      await mongoClient.close();
+    } catch (_) {}
+    mongoClient = null;
+    mongoConnected = false;
+  }
 }
 
 function sanitizeName(raw, fallback = "Player") {
@@ -103,6 +270,7 @@ function upsertGoogleUser({ sub, email, name, picture }) {
     u.isGuest = false;
     u.lastSeenAt = Date.now();
   }
+  dirtyUsers.add(key);
   scheduleSave();
   return u;
 }
@@ -116,6 +284,7 @@ function touchUser(key, name) {
   if (!u) return null;
   if (name) u.name = sanitizeName(name, u.name);
   u.lastSeenAt = Date.now();
+  dirtyUsers.add(key);
   scheduleSave();
   return u;
 }
@@ -133,6 +302,7 @@ function mergeStatsIntoUser(key, incoming = {}) {
   u.gamesPlayed = Math.max(u.gamesPlayed || 0, num(incoming.gamesPlayed), u.dives);
   if (incoming.name) u.name = sanitizeName(incoming.name, u.name);
   u.lastSeenAt = Date.now();
+  dirtyUsers.add(key);
   scheduleSave();
   return u;
 }
@@ -170,6 +340,8 @@ function recordGameResult({ playerKey, name, isGuest = true, mode = "solo", dept
   u.outliers = (u.outliers || 0) + outCount;
 
   store.meta.totalGames = (store.meta.totalGames || 0) + 1;
+  dirtyUsers.add(playerKey);
+  metaDirty = true;
   scheduleSave();
   return u;
 }
@@ -244,6 +416,21 @@ function getAllUsersForAdmin() {
 }
 
 function storageInfo() {
+  if (mongoConnected) {
+    return {
+      mode: "mongodb-atlas",
+      connected: true,
+      db: mongoDbName,
+    };
+  }
+  if (MONGODB_URI && mongoError) {
+    return {
+      mode: "local-json",
+      connected: false,
+      file: path.basename(STORE_FILE),
+      mongoError: "MongoDB connection failed (using local fallback)",
+    };
+  }
   return {
     mode: process.env.DATA_DIR ? "persistent-disk" : "local-json",
     file: path.basename(STORE_FILE),
@@ -251,6 +438,8 @@ function storageInfo() {
 }
 
 module.exports = {
+  init,
+  close,
   upsertGoogleUser,
   getUser,
   touchUser,

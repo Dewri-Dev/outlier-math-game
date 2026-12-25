@@ -2019,9 +2019,13 @@
       });
 
       $("adm-storage-note").textContent =
-        data.storage && data.storage.mode === "persistent-disk"
+        data.storage && data.storage.mode === "mongodb-atlas"
+          ? `Storage: MongoDB Atlas (${data.storage.db || "outlier"}) — player data persists across redeploys.`
+          : data.storage && data.storage.mode === "persistent-disk"
           ? "Storage: Persistent disk attached — leaderboard survives restarts."
-          : "Storage: local JSON file (data/store.json). Note: On Render's Free tier, local disk resets on redeploy/spin-down unless you attach a persistent disk or database.";
+          : data.storage && data.storage.mongoError
+          ? `Storage: local JSON fallback — ${data.storage.mongoError}.`
+          : "Storage: local JSON file (data/store.json). Note: On Render's Free tier, local disk resets on redeploy/spin-down unless you set MONGODB_URI or attach a persistent disk.";
     } catch (err) {
       toast(err.message || "Admin access denied.");
       if (state.adminRefreshId) {

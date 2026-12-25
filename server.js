@@ -1030,10 +1030,32 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`OUTLIER server running:`);
-  console.log(`  Local:  http://127.0.0.1:${PORT}`);
-  for (const u of getLanAddresses()) {
-    console.log(`  Mobile: ${u}  (same Wi-Fi)`);
+async function startServer() {
+  await Store.init();
+  server.listen(PORT, HOST, () => {
+    console.log(`OUTLIER server running:`);
+    console.log(`  Local:  http://127.0.0.1:${PORT}`);
+    for (const u of getLanAddresses()) {
+      console.log(`  Mobile: ${u}  (same Wi-Fi)`);
+    }
+  });
+}
+
+let shuttingDown = false;
+async function gracefulShutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`Received ${signal}, flushing store...`);
+  try {
+    await Store.close();
+  } catch (err) {
+    console.error("Error during shutdown flush:", err.message);
   }
-});
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 4000).unref();
+}
+
+process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
+process.on("SIGINT", () => gracefulShutdown("SIGINT"));
+
+startServer();
