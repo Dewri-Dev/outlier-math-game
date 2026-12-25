@@ -85,54 +85,6 @@ Every run mixes deterministic, seeded prompts with tailored validation errors, h
 
 ---
 
-## 🚀 Quick Start (Local Development)
-
-**Prerequisites:** Node.js `>= 18`
-
-```bash
-git clone https://github.com/Dewri-Dev/outlier-math-game.git
-cd outlier-math-game
-npm install
-npm start
-```
-
-Open **http://127.0.0.1:3000** in your browser.  
-The terminal also prints your LAN IP URL so you can test **Online Room** across phones on the same Wi-Fi!
-
-> No database or API keys are required locally — when `MONGODB_URI` is omitted, the server automatically stores data in `data/store.json`.
-
----
-
-## ⚙️ Environment Variables
-
-| Variable | Required | Description |
-| :--- | :---: | :--- |
-| `PORT` | No | Server port (defaults to `3000`; set automatically by Render). |
-| `MONGODB_URI` | Recommended | MongoDB Atlas connection string (`mongodb+srv://...`). Without it, falls back to local JSON (`data/store.json`). |
-| `MONGODB_DB` | No | Overrides database name (defaults to URI path or `outlier`). |
-| `GOOGLE_CLIENT_ID` | Optional | Google OAuth Web Client ID to enable Google Sign-In & Admin Dashboard login. |
-| `ADMIN_EMAIL` | Optional | Verified Google email allowed to access `/api/admin/overview`. |
-| `SESSION_SECRET` | Recommended | Secret used to sign session cookies (auto-generated on Render via `render.yaml`). |
-| `DATA_DIR` | No | Directory for local JSON persistence (e.g. `/var/data` when using a Render Persistent Disk instead of MongoDB). |
-
----
-
-## 🌐 Deploying on Render
-
-1. Push to GitHub — [render.yaml](render.yaml) is preconfigured with:
-   - `buildCommand: npm install`
-   - `startCommand: npm start`
-   - `healthCheckPath: /api/server-info`
-   - `autoDeploy: true`
-2. In the Render Dashboard → **Environment**, set:
-   - `MONGODB_URI` *(keeps leaderboard & player data persistent across redeploys on Render's free tier!)*
-   - `GOOGLE_CLIENT_ID` *(add your Render URL to Authorized JavaScript Origins in Google Cloud Console)*
-   - `ADMIN_EMAIL`
-   - `SESSION_SECRET`
-3. Make sure your MongoDB Atlas **Network Access** list allows `0.0.0.0/0` so Render can connect.
-
----
-
 ## 🔌 API Overview
 
 <details>
