@@ -380,6 +380,9 @@
   /* ── Shared Reveal Helper ── */
   function getExamplesForMissed(prompt) {
     try {
+      if (Array.isArray(prompt.fallbackExamples) && prompt.fallbackExamples.length) {
+        return { examples: prompt.fallbackExamples };
+      }
       if (prompt.id.startsWith("eq-")) {
         return { examples: [{ tier: "Tip", val: "Mix +, −, ×, ÷" }, { tier: "Tip", val: "Use parentheses ( )" }] };
       }

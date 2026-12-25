@@ -246,6 +246,9 @@ function clearRoomTimer(room) {
 
 function safeExamplesForMissed(prompt) {
   try {
+    if (Array.isArray(prompt.fallbackExamples) && prompt.fallbackExamples.length) {
+      return prompt.fallbackExamples;
+    }
     if (prompt.id.startsWith("eq-")) {
       return [{ tier: "Tip", val: "Mix +, −, ×, ÷" }, { tier: "Tip", val: "Use parentheses ( )" }];
     }
